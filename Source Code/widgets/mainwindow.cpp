@@ -54,6 +54,10 @@
 #include <QSplashScreen>
 #include <QUdpSocket>
 #include <QAbstractItemView>
+// BEGIN SDR ACQ - FASE 3 - 28/12/2026
+// Modification by I2TPY
+#include <QHeaderView>
+// END SDR ACQ - FASE 3
 #include <QInputDialog>
 #include <QSound> // TCI
 #include <QtMath> // TCI
@@ -1697,6 +1701,18 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
     });
   });
 
+  // BEGIN SDR ACQ - FASE 3 - 28/12/2026
+  // Modification by I2TPY
+  // Presentation only: use a separate timer on the GUI thread.
+  // Fixed columns keep the table compact, and sorting must stay disabled.
+  ui->acqQueueTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+  ui->acqQueueTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+  ui->acqQueueTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+  ui->acqQueueTable->verticalHeader()->hide();
+  connect(&m_acqDisplayTimer, &QTimer::timeout, this, &MainWindow::acqRefreshQueueDisplay);
+  m_acqDisplayTimer.start(500);
+  // END SDR ACQ - FASE 3
+
 // this must be the last statement of constructor
   if (!m_valid) throw std::runtime_error {"Fatal initialization exception"};
 }
@@ -1770,6 +1786,10 @@ void MainWindow::on_the_minute ()
 //--------------------------------------------------- MainWindow destructor
 MainWindow::~MainWindow()
 {
+  // BEGIN SDR ACQ - FASE 3 - 28/12/2026
+  // Modification by I2TPY
+  m_acqDisplayTimer.stop();
+  // END SDR ACQ - FASE 3
   if(m_astroWidget) m_astroWidget.reset ();
   if(m_QSYMessageCreatorWidget) m_QSYMessageCreatorWidget.reset ();
   if(m_QSYMessageWidget) m_QSYMessageWidget.reset ();
@@ -2567,6 +2587,13 @@ void MainWindow::setDecodedTextFont (QFont const& font)
   ui->foxTxListTextBrowser->setContentFont(font);
   ui->foxTxListTextBrowser->displayHoundToBeCalled(" ");
   ui->foxTxListTextBrowser->setText("");
+
+  // BEGIN SDR ACQ - FASE 3 - 28/12/2026
+  // Modification by I2TPY
+  // Follow the existing decoded-text font and application palette.
+  ui->acqQueueTable->setFont(font);
+  ui->acqProgressText->setFont(font);
+  // END SDR ACQ - FASE 3
 
   auto style_sheet = "QLabel {" + font_as_stylesheet (font) + '}';
   ui->lh_decodes_headings_label->setStyleSheet (ui->lh_decodes_headings_label->styleSheet () + style_sheet);
@@ -5104,6 +5131,10 @@ void MainWindow::closeEvent(QCloseEvent * e)
     m_qsymonitorWidget.reset ();
   }
   m_guiTimer.stop ();
+  // BEGIN SDR ACQ - FASE 3 - 28/12/2026
+  // Modification by I2TPY
+  m_acqDisplayTimer.stop();
+  // END SDR ACQ - FASE 3
   m_prefixes.reset ();
   m_shortcuts.reset ();
   m_mouseCmnds.reset ();
@@ -10968,8 +10999,14 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
     // Protect FIFO partner, recognize RX slots and release retry on progress.
     // The fast modes use HHMMSS. Repeated decodes in different RX slots
     // of the same minute are distinct, not duplicates.
-    const bool acqFast = acqFifoControls() && (m_mode == "FT4" || m_mode == "FT2");
-    const QString utc = message.mid(0, acqFast ? 6 : 4);
+    // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+    // Modification by I2TPY
+    // FT8 also uses HHMMSS: :00 and :30 must not be deduped together.
+    const bool acqSlotted = acqFifoControls();
+    const QString utc = acqSlotted
+        ? m_mode + "|" + message.mid(0, 6)
+        : message.mid(0, 4);
+    // END SDR ACQ - FASE 2D
     // END SDR ACQ - FASE 2/2B/2C
     if (m_fwdSeenUtc != utc) { m_fwdSeen.clear(); m_fwdSeenUtc = utc; }
     const QString key = utc + "|" + message.messageWords().join(" ");
@@ -11540,12 +11577,48 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
   }
 
 
+  // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+  // Modification by I2TPY
+  // Remember only a valid native first response for the FIFO reservation.
+  const int acqNativeTx = m_ntx;
+  const auto acqNativeProgress = m_QSOProgress;
+  const QString acqNativePartner = m_acqQueueSelectedCall;
+  const bool acqProtectFirstReply =
+      acqPreviousTx == 6 && acqPreviousProgress == CALLING &&
+      ((acqNativeTx == 2 && acqNativeProgress == REPORT) ||
+       (acqNativeTx == 3 && acqNativeProgress == ROGER_REPORT)) &&
+      !acqNativePartner.isEmpty() &&
+      hiscall.trimmed().toUpper() == acqNativePartner &&
+      m_acqQueueSession && m_acqQueueActiveCall.isEmpty() &&
+      !m_bDoubleClicked && acqFifoControls();
+  bool acqResetTraced = false;
+  const auto acqTraceFirstReply = [&](const char * stage)
+  {
+      if (acqProtectFirstReply && !acqResetTraced &&
+          (m_ntx != acqNativeTx || m_QSOProgress != acqNativeProgress))
+      {
+          fprintf(stderr,
+                  "SDR ACQ DIAG NATIVE STATE CHANGED | Stage=%s | Expected=%s | TX=%d->%d | Progress=%d->%d | DX=[%s] | Auto=%d | Watchdog=%d\n",
+                  stage, acqNativePartner.toLocal8Bit().constData(),
+                  acqNativeTx, m_ntx, int(acqNativeProgress), int(m_QSOProgress),
+                  ui->dxCallEntry->text().toLocal8Bit().constData(),
+                  int(m_auto), int(m_tx_watchdog));
+          fflush(stderr);
+          acqResetTraced = true;
+      }
+  };
+  // END SDR ACQ - FASE 2D
   if (m_bAutoReply) m_bCallingCQ = CALLING == m_QSOProgress;
   m_maxPoints=-1;
   if (ui->RxFreqSpinBox->isEnabled () and m_mode != "MSK144" and !shift) {
     ui->RxFreqSpinBox->setValue (frequency);    //Set Rx freq
   }
 
+  // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+  // Modification by I2TPY
+  // Trace the first unexpected state change, without altering native calls.
+  acqTraceFirstReply("RX FREQ");
+  // END SDR ACQ - FASE 2D
   QString s1 = m_QSOText.trimmed ();
   QString s2 = message.clean_string ().trimmed();
   if (s1!=s2 and !message.isTX()) {
@@ -11572,6 +11645,11 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
     m_QSOText = s2;
   }
 
+  // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+  // Modification by I2TPY
+  // Trace the first unexpected state change, without altering native calls.
+  acqTraceFirstReply("DISPLAY");
+  // END SDR ACQ - FASE 2D
   if (Radio::is_callsign (hiscall)
       && (base_call != qso_partner_base_call || base_call != hiscall)) {
     if (qso_partner_base_call != base_call) {
@@ -11584,9 +11662,19 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
     if (!((s2.contains(" " + m_config.my_callsign() + " ") && s2.mid(22).contains(" 73")) && (ui->respondComboBox->currentText()=="CQ: Max dB"
            or ui->respondComboBox->currentText()=="CQ: Max dB"))) ui->dxCallEntry->setText (hiscall);
   }
+  // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+  // Modification by I2TPY
+  // Trace the first unexpected state change, without altering native calls.
+  acqTraceFirstReply("DX CALL");
+  // END SDR ACQ - FASE 2D
   if (hisgrid.contains (grid_regexp)) {
     if(ui->dxGridEntry->text().mid(0,4) != hisgrid) ui->dxGridEntry->setText(hisgrid);
   }
+  // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+  // Modification by I2TPY
+  // Trace the first unexpected state change, without altering native calls.
+  acqTraceFirstReply("DX GRID");
+  // END SDR ACQ - FASE 2D
   lookup();
   m_hisGrid = ui->dxGridEntry->text();
 
@@ -11596,6 +11684,11 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
       message.report (m_baseCall, Radio::base_callsign(ui->dxCallEntry->text()), m_rptRcvd);
     }
 
+  // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+  // Modification by I2TPY
+  // Trace the first unexpected state change, without altering native calls.
+  acqTraceFirstReply("LOOKUP");
+  // END SDR ACQ - FASE 2D
   if (!m_bSentReport || base_call != qso_partner_base_call || m_mode == "FT8" || m_mode == "FT4" || m_mode == "FT2"
           || m_mode == "FST4") // Change report within a QSO
     {
@@ -11611,11 +11704,48 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
       }
       ui->rptSpinBox->setValue (n);
     }
+  // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+  // Modification by I2TPY
+  // Trace the first unexpected state change, without altering native calls.
+  acqTraceFirstReply("REPORT");
+  // END SDR ACQ - FASE 2D
 // Don't genStdMsgs if we're already sending 73, or a "TU; " msg is queued.
   m_bTUmsg=false;   //### Temporary: disable use of "TU;" messages
   if (!m_nTx73 and !m_bTUmsg) {
     genStdMsgs (QString::number (ui->rptSpinBox->value ()));
   }
+  // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+  // Modification by I2TPY
+  // Commit the native reply after GUI/report updates, only for the same valid reservation.
+  acqTraceFirstReply("GEN STD MSGS");
+  if (acqProtectFirstReply && m_ntx == 6 && m_QSOProgress == CALLING &&
+      m_auto && ui->autoButton->isChecked() && !m_tx_watchdog &&
+      !m_tx_inhibited && !m_tune && !m_transmitting && g_iptt == 0 &&
+      !m_bDoubleClicked && !m_logDlg->isVisible() &&
+      m_acqQueueSession && m_acqQueueActiveCall.isEmpty() &&
+      m_acqQueueSelectedCall == acqNativePartner &&
+      ui->dxCallEntry->text().trimmed().toUpper() == acqNativePartner &&
+      acqFifoControls())
+  {
+      // Never synthesize a reply: check the actual standard message which
+      // processMessage/genStdMsgs prepared for its original decision.
+      QString acqDirected = acqNativeTx == 2 ? ui->tx2->text() : ui->tx3->text();
+      acqDirected.remove('<').remove('>');
+      const auto acqTxWords = acqDirected.toUpper().split(' ', SkipEmptyParts);
+      if (acqTxWords.size() >= 3 && acqTxWords.at(0) == acqNativePartner &&
+          acqTxWords.at(1) == m_config.my_callsign().trimmed().toUpper())
+      {
+          setTxMsg(acqNativeTx);
+          m_QSOProgress = acqNativeProgress;
+          m_bCallingCQ = false;
+          fprintf(stderr,
+                  "SDR ACQ RESTORE FIRST REPLY | Call=%s | TX=%d | Progress=%d | Message=[%s]\n",
+                  acqNativePartner.toLocal8Bit().constData(), m_ntx, int(m_QSOProgress),
+                  acqDirected.toLocal8Bit().constData());
+          fflush(stderr);
+      }
+  }
+  // END SDR ACQ - FASE 2D
   if(m_transmitting) m_restart=true;
   if (auto_seq && !m_bDoubleClicked && m_mode!="FT4" && m_mode!="FT2") {
     return;
@@ -20245,6 +20375,113 @@ void MainWindow::remove_old_files(const QString &directoryPath, int daysOld)
  * ================================================================
  */
 
+// BEGIN SDR ACQ - FASE 3 - 28/12/2026
+// Modification by I2TPY
+// The display has no ownership of the queue. In particular, do NOT call
+// acqFifoControls() or acqQueueContextValid(): those could reset its state.
+// The two pages share tab index 1 but have separate widgets and signals.
+void MainWindow::acqRefreshQueueDisplay()
+{
+    const bool showAcq = m_autoCQContinuous && acqPeriodMs() > 0 &&
+                         m_specOp == SpecOp::NONE;
+    QWidget * wantedPage = showAcq ? ui->acqFifoPage : ui->acqOriginalFoxPage;
+    if (ui->acqQueueStack->currentWidget() != wantedPage)
+        ui->acqQueueStack->setCurrentWidget(wantedPage);
+
+    const int tabIndex = ui->tabWidget->indexOf(ui->tab_3);
+    const QString tabTitle = showAcq ? tr("2 AutoCQ") : QStringLiteral("2");
+    if (tabIndex >= 0 && ui->tabWidget->tabText(tabIndex) != tabTitle)
+        ui->tabWidget->setTabText(tabIndex, tabTitle);
+
+    // Never force a tab change. Do not spend time rendering a hidden page.
+    if (!showAcq || ui->tabWidget->currentWidget() != ui->tab_3 ||
+        !ui->tabWidget->isVisible())
+        return;
+
+    // Ignore any old observation until the actual FIFO session matches
+    // the current mode, frequency and own callsign. Do not clear the FIFO.
+    const bool currentSession = m_acqQueueSession && !m_diskData &&
+        m_acqQueueMode == m_mode && m_acqQueueDial == m_freqNominal &&
+        m_acqQueueMyCall == m_config.my_callsign();
+    const QString active = currentSession ? m_acqQueueActiveCall : QString{};
+    const QString selected = currentSession ? m_acqQueueSelectedCall : QString{};
+    const auto now = QDateTime::currentDateTimeUtc();
+
+    // Selected-but-not-yet-transmitted callers still occupy the real FIFO.
+    // Show them once in the right pane, never duplicate them in Queue.
+    const auto isWaiting = [&](AcqQueuedCall const& entry) {
+        return currentSession && entry.callsign != selected && entry.callsign != active;
+    };
+    int waiting = 0;
+    for (auto const& entry : m_acqCallQueue)
+        if (isWaiting(entry)) ++waiting;
+
+    auto * table = ui->acqQueueTable;
+    if (table->rowCount() != waiting) table->setRowCount(waiting);
+    const QString queueTitle = tr("Queue (%1)").arg(waiting);
+    if (ui->acqQueueTitle->text() != queueTitle)
+        ui->acqQueueTitle->setText(queueTitle);
+
+    const auto setCell = [table](int row, int column, QString const& value) {
+        auto * item = table->item(row, column);
+        if (!item) {
+            item = new QTableWidgetItem;
+            if (column > 0) item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            table->setItem(row, column, item);
+        }
+        if (item->text() != value) item->setText(value);
+    };
+    int row = 0;
+    for (auto const& entry : m_acqCallQueue) {
+        if (!isWaiting(entry)) continue;
+        setCell(row, 0, entry.callsign);
+        setCell(row, 1, entry.report);
+        // Waiting age is measured from the first call, not the latest repeat.
+        const qint64 waitSeconds = qMax<qint64>(0, entry.receivedAt.secsTo(now));
+        setCell(row, 2, tr("%1 s").arg(waitSeconds));
+        ++row;
+    }
+
+    QStringList progress;
+    const QString partner = active.isEmpty() ? selected : active;
+    if (!partner.isEmpty()) {
+        progress << partner;
+        if (m_acqQsoCompleted) {
+            progress << tr("Finishing QSO (73 / RR73)");
+        } else {
+            progress << (active.isEmpty() ? tr("Selected - waiting for TX")
+                                          : tr("QSO in progress"));
+            if (m_ntx >= 1 && m_ntx <= 5)
+                progress << tr("Tx%1").arg(m_ntx);
+            // Count means completed transmissions of the current message.
+            progress << tr("Attempts: %1/%2").arg(m_acqUnansweredCount)
+                                               .arg(m_config.autoCQMaxAttempts());
+            if (m_acqRetryRxEndMs > 0)
+                progress << tr("Waiting for final RX");
+        }
+        if (!active.isEmpty() && !m_rptSent.isEmpty())
+            progress << tr("Report sent: %1").arg(m_rptSent);
+    } else {
+        progress << (m_diskData ? tr("File playback - no live FIFO")
+                      : !currentSession ? tr("Waiting for first CQ")
+                      : waiting > 0 ? tr("Waiting for next caller")
+                                    : tr("CQ - waiting for replies"));
+    }
+    if (m_tune)                         progress << tr("Tune active");
+    else if (m_tx_watchdog)              progress << tr("TX watchdog");
+    else if (m_tx_inhibited)             progress << tr("TX inhibited");
+    else if (!ui->cbAutoSeq->isChecked() || !ui->cbAutoSeq->isEnabled() ||
+             !ui->cbAutoSeq->isVisible()) progress << tr("Auto Seq unavailable");
+    else if (ui->actionFull_Duplex_Mode->isChecked())
+                                        progress << tr("Full duplex - FIFO unavailable");
+    else if (!m_auto && !m_acqQsoCompleted) progress << tr("Enable TX is off");
+
+    const QString text = progress.join(QLatin1Char('\n'));
+    if (ui->acqProgressText->toPlainText() != text)
+        ui->acqProgressText->setPlainText(text);
+}
+// END SDR ACQ - FASE 3
+
 void MainWindow::acqLogQueue(const char * event, QString const& callsign) const
 {
     QStringList waiting;
@@ -20319,10 +20556,15 @@ bool MainWindow::acqQueueContextValid()
 
 bool MainWindow::acqFifoControls()
 {
-    return acqQueueContextValid() && m_acqQueueSession &&
+    // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+    // Modification by I2TPY
+    // Prevent native auto-reply racing the first transmitted CQ.
+    return acqQueueContextValid() &&
+        (m_acqQueueSession || (m_ntx == 6 && m_QSOProgress == CALLING)) &&
         ui->cbAutoSeq->isVisible() && ui->cbAutoSeq->isEnabled() &&
         ui->cbAutoSeq->isChecked() &&
         !ui->actionFull_Duplex_Mode->isChecked();
+    // END SDR ACQ - FASE 2D
 }
 
 bool MainWindow::acqFifoAllowsMessage(DecodedText const& message)
@@ -20398,6 +20640,25 @@ void MainWindow::acqAbortUnanswered(QString const& expectedMessage)
         m_acqUnansweredCount < m_config.autoCQMaxAttempts())
         return;
 
+    // BEGIN SDR ACQ - FASE 2C-DIAG - 27/12/2026
+    // Modification by I2TPY
+    // Diagnostic only: compare actual ABORT time with the expected RX boundary.
+    if (m_acqRetryRxEndMs > 0)
+    {
+        const QString acqDiagDeadline = QDateTime::fromMSecsSinceEpoch(
+            m_acqRetryRxEndMs, Qt::UTC).toString("hh:mm:ss.zzz");
+        fprintf(stderr,
+                "SDR ACQ DIAG ABORT | UTC=%s | Mode=%s | RXEnd=%s | LastDecodeSlot=%s | FinalRX=%d | DecoderBusy=%d | DX=[%s] | Selected=%s\n",
+                QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                m_mode.toLocal8Bit().constData(),
+                acqDiagDeadline.toLocal8Bit().constData(),
+                m_dateTimeSeqStart.toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                int(m_acqRetryRxDecoded), int(m_decoderBusy),
+                ui->dxCallEntry->text().toLocal8Bit().constData(),
+                m_acqQueueSelectedCall.toLocal8Bit().constData());
+        fflush(stderr);
+    }
+    // END SDR ACQ - FASE 2C-DIAG
     fprintf(stderr, "SDR ACQ ABORT | Message=%s | Count=%d | Limit=%d\n",
             expectedMessage.toLocal8Bit().constData(),
             m_acqUnansweredCount, m_config.autoCQMaxAttempts());
@@ -20438,11 +20699,16 @@ bool MainWindow::acqSelectNext()
 {
     // Do not change DX Call, reports or TX message during transmission
     // or while the previous manual log dialog is still open.
-    if (!acqFifoControls() || !m_auto || m_tx_watchdog || m_tx_inhibited ||
+    // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+    // Modification by I2TPY
+    // An actual CQ still starts the queue session; no replay before it.
+    if (!acqFifoControls() || !m_acqQueueSession || !m_auto ||
+        m_tx_watchdog || m_tx_inhibited ||
         m_transmitting || g_iptt != 0 || m_ntx != 6 ||
         m_QSOProgress != CALLING || !m_acqQueueSelectedCall.isEmpty() ||
         !m_acqQueueActiveCall.isEmpty() || m_logDlg->isVisible())
         return false;
+    // END SDR ACQ - FASE 2D
 
     const auto now = QDateTime::currentDateTimeUtc();
     // A caller heard in the previous RX slot is eligible for a direct
@@ -20456,6 +20722,17 @@ bool MainWindow::acqSelectNext()
         const qint64 ageMs = entry.lastSeen.msecsTo(now);
         if (ageMs < 0 || ageMs > maxAgeMs)
         {
+            // BEGIN SDR ACQ - FASE 2C-DIAG - 27/12/2026
+            // Modification by I2TPY
+            // Diagnostic only: record age at FIFO expiry.
+            fprintf(stderr,
+                    "SDR ACQ DIAG EXPIRE | UTC=%s | Mode=%s | Call=%s | AgeMs=%lld | LimitMs=%lld\n",
+                    QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                    m_mode.toLocal8Bit().constData(),
+                    entry.callsign.toLocal8Bit().constData(),
+                    static_cast<long long>(ageMs), static_cast<long long>(maxAgeMs));
+            fflush(stderr);
+            // END SDR ACQ - FASE 2C-DIAG
             m_acqCallQueue.dequeue();
             acqLogQueue("EXPIRE", entry.callsign);
             continue;
@@ -20481,7 +20758,54 @@ bool MainWindow::acqSelectNext()
         const DecodedText message {entry.rawDecode};
         // Mark this decode as consumed so the native arrival path does
         // not drive the sequencer twice for the same initial message.
+        // BEGIN SDR ACQ - FASE 2C-DIAG - 27/12/2026
+        // Modification by I2TPY
+        // Diagnostic only: snapshot before the native sequencer runs.
+        fprintf(stderr,
+                "SDR ACQ DIAG SELECT BEFORE | UTC=%s | Mode=%s | MyCall=%s | Expected=%s | AgeMs=%lld | Raw=[%s] | DX=[%s] | HisCall=[%s] | TX=%d | Progress=%d | RxHz=%d | TxHz=%d | Auto=%d | CallingCQ=%d | DecoderBusy=%d\n",
+                QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                m_mode.toLocal8Bit().constData(),
+                m_config.my_callsign().toLocal8Bit().constData(),
+                entry.callsign.toLocal8Bit().constData(),
+                static_cast<long long>(ageMs),
+                entry.rawDecode.toLocal8Bit().constData(),
+                ui->dxCallEntry->text().toLocal8Bit().constData(),
+                m_hisCall.toLocal8Bit().constData(),
+                m_ntx, int(m_QSOProgress),
+                ui->RxFreqSpinBox->value(), ui->TxFreqSpinBox->value(),
+                int(m_auto), int(m_bCallingCQ), int(m_decoderBusy));
+        fflush(stderr);
+        // END SDR ACQ - FASE 2C-DIAG
         processMessage(message, Qt::NoModifier, true);
+        // BEGIN SDR ACQ - FASE 2C-DIAG - 27/12/2026
+        // Modification by I2TPY
+        // Diagnostic only: report the two original acceptance checks separately.
+        const QString acqDiagDx = ui->dxCallEntry->text();
+        const bool acqDiagCallOK = acqDiagDx.trimmed().toUpper() == entry.callsign;
+        const bool acqDiagTxOK = m_ntx == 2 || m_ntx == 3;
+        fprintf(stderr,
+                "SDR ACQ DIAG SELECT AFTER | UTC=%s | Expected=%s | DX=[%s] | HisCall=[%s] | TX=%d | Progress=%d | CallOK=%d | TxOK=%d | Auto=%d | RxHz=%d | TxHz=%d | TX2=[%s] | TX3=[%s]\n",
+                QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                entry.callsign.toLocal8Bit().constData(),
+                acqDiagDx.toLocal8Bit().constData(),
+                m_hisCall.toLocal8Bit().constData(), m_ntx, int(m_QSOProgress),
+                int(acqDiagCallOK), int(acqDiagTxOK), int(m_auto),
+                ui->RxFreqSpinBox->value(), ui->TxFreqSpinBox->value(),
+                ui->tx2->text().toLocal8Bit().constData(),
+                ui->tx3->text().toLocal8Bit().constData());
+        fflush(stderr);
+        // END SDR ACQ - FASE 2C-DIAG
+        // BEGIN SDR ACQ - FASE 2D - 27/12/2026
+        // Modification by I2TPY
+        // If the reservation was cancelled, never dequeue a different caller or restart TX.
+        if (!m_auto || m_tx_watchdog || !acqFifoControls() ||
+            !m_acqQueueSession || m_acqQueueSelectedCall != entry.callsign ||
+            m_acqCallQueue.isEmpty() || m_acqCallQueue.head().callsign != entry.callsign)
+        {
+            acqLogQueue("SELECT CANCEL", entry.callsign);
+            return false;
+        }
+        // END SDR ACQ - FASE 2D
         if (ui->dxCallEntry->text().trimmed().toUpper() == entry.callsign &&
             (m_ntx == 2 || m_ntx == 3))
         {
@@ -20529,6 +20853,23 @@ void MainWindow::acqObserveDecode(DecodedText const& message)
         from == m_acqQueueSelectedCall)
         return;
 
+    // BEGIN SDR ACQ - FASE 2C-DIAG - 27/12/2026
+    // Modification by I2TPY
+    // Diagnostic only: observe replies from non-reserved calls; do not enqueue or reply.
+    static const QRegularExpression acqDiagReplyRe("^(R[+-][0-9]{2}|RRR|RR73|73)$");
+    if (acqDiagReplyRe.match(exchange).hasMatch())
+    {
+        fprintf(stderr,
+                "SDR ACQ DIAG UNASSIGNED RX | UTC=%s | Mode=%s | From=%s | Exchange=%s | Active=%s | Selected=%s | Raw=[%s]\n",
+                QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                m_mode.toLocal8Bit().constData(), from.toLocal8Bit().constData(),
+                exchange.toLocal8Bit().constData(),
+                m_acqQueueActiveCall.toLocal8Bit().constData(),
+                m_acqQueueSelectedCall.toLocal8Bit().constData(),
+                message.string().toLocal8Bit().constData());
+        fflush(stderr);
+    }
+    // END SDR ACQ - FASE 2C-DIAG
     // Initial QSO calls carry a locator or an ordinary signed report.
     // R+nn/R-nn, RRR, RR73, 73 and free text are not new callers.
     if (exchange == "RR73")

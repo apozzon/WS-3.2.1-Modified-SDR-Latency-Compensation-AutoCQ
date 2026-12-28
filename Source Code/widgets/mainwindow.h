@@ -544,6 +544,11 @@ private:
   void acqObserveDecode(DecodedText const& message);
   void acqObserveTx();
   void acqLogQueue(const char * event, QString const& callsign) const;
+  // BEGIN SDR ACQ - FASE 3 - 28/12/2026
+  // Modification by I2TPY
+  // Read-only FIFO presentation; never invokes the QSO sequencer.
+  void acqRefreshQueueDisplay();
+  // END SDR ACQ - FASE 3
   // END SDR ACQ - FASE 1/2/2B/2C
   void trim_view (bool b);
   void foxTest();
@@ -953,6 +958,11 @@ private:
   EQSL *Eqsl;
 
   QTimer m_guiTimer;
+  // BEGIN SDR ACQ - FASE 3 - 28/12/2026
+  // Modification by I2TPY
+  // Independent, low-frequency refresh; leave m_guiTimer unchanged.
+  QTimer m_acqDisplayTimer;
+  // END SDR ACQ - FASE 3
   QTimer stopWRTimer;               //Wait & Reply
   QTimer stopWCTimer;               //Wait & Call
   QTimer ptt1Timer;                 //StartTx delay
