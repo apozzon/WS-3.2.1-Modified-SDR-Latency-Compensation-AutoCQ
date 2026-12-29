@@ -982,6 +982,11 @@ private:
   double txDelay_;
   // SDR ACQ - Maximum unanswered transmissions per QSO message
   int autoCQMaxAttempts_ = 3;
+  // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+  // Modification by I2TPY
+  // Independent of the per-message QSO retry limit.
+  int autoCQFifoTimeoutRxPeriods_ = 4;
+  // END SDR ACQ - FASE 3A
   /*
    * ================================================================
    * SDR TIMING COMPENSATION - MODE-SPECIFIC SETTINGS
@@ -1220,6 +1225,14 @@ int Configuration::autoCQMaxAttempts() const
 {
     return m_->autoCQMaxAttempts_;
 }
+
+// BEGIN SDR ACQ - FASE 3A - 29/12/2026
+// Modification by I2TPY
+int Configuration::autoCQFifoTimeoutRxPeriods() const
+{
+    return m_->autoCQFifoTimeoutRxPeriods_;
+}
+// END SDR ACQ - FASE 3A
 
 /*
  * ================================================================
@@ -2545,6 +2558,11 @@ void Configuration::impl::initialize_models ()
   ui_->sbNtrials->setValue (ntrials_);
   ui_->TCI_spin_box->setValue (volume_);
   ui_->sbTxDelay->setValue (txDelay_);
+  // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+  // Modification by I2TPY
+  // initialize_models() also restores the accepted value on Cancel.
+  ui_->sbAutoCQFifoTimeoutRxPeriods->setValue(autoCQFifoTimeoutRxPeriods_);
+  // END SDR ACQ - FASE 3A
   ui_->sbAggressive->setValue (aggressive_);
   ui_->sbDegrade->setValue (degrade_);
   ui_->sbBandwidth->setValue (RxBandwidth_);
@@ -2926,6 +2944,14 @@ void Configuration::impl::read_settings ()
       settings_->value ("AutoCQMaxAttempts", 3).toInt();
 
   ui_->sbAutoCQMaxAttempts->setValue(autoCQMaxAttempts_);
+  // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+  // Modification by I2TPY
+  // An absent or invalid INI value must not accidentally disable expiry.
+  bool acqFifoTimeoutOk = false;
+  const int acqFifoTimeout = settings_->value("AutoCQFifoTimeoutRxPeriods", 4).toInt(&acqFifoTimeoutOk);
+  autoCQFifoTimeoutRxPeriods_ = acqFifoTimeoutOk && acqFifoTimeout >= 0 && acqFifoTimeout <= 60
+                             ? acqFifoTimeout : 4;
+  // END SDR ACQ - FASE 3A
 
   /*
    * ================================================================
@@ -3329,6 +3355,10 @@ void Configuration::impl::write_settings ()
   settings_->setValue ("TxDelay", txDelay_);
   // SDR ACQ - Save QSO retry limit
   settings_->setValue("AutoCQMaxAttempts", autoCQMaxAttempts_);
+  // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+  // Modification by I2TPY
+  settings_->setValue("AutoCQFifoTimeoutRxPeriods", autoCQFifoTimeoutRxPeriods_);
+  // END SDR ACQ - FASE 3A
 
   /*
    * ================================================================
@@ -4150,6 +4180,11 @@ void Configuration::impl::accept ()
   txDelay_ = ui_->sbTxDelay->value ();
   // SDR ACQ - Update QSO retry limit
   autoCQMaxAttempts_ = ui_->sbAutoCQMaxAttempts->value();
+  // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+  // Modification by I2TPY
+  // Commit the edited FIFO timeout only when the dialog is accepted.
+  autoCQFifoTimeoutRxPeriods_ = ui_->sbAutoCQFifoTimeoutRxPeriods->value();
+  // END SDR ACQ - FASE 3A
 
 
   // Update only the timing profile currently displayed.

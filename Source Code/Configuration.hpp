@@ -216,6 +216,11 @@ public:
    * ================================================================
    */
   int autoCQMaxAttempts() const;
+  // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+  // Modification by I2TPY
+  // Number of completed RX periods without a new call; 0 = unlimited.
+  int autoCQFifoTimeoutRxPeriods() const;
+  // END SDR ACQ - FASE 3A
 
 
   bool tci_audio() const;

@@ -548,6 +548,12 @@ private:
   // Modification by I2TPY
   // Read-only FIFO presentation; never invokes the QSO sequencer.
   void acqRefreshQueueDisplay();
+  // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+  // Modification by I2TPY
+  // Count unique, completed live RX slots, not wall-clock seconds.
+  qint64 acqObservedRxSlot() const;
+  void acqFinishQueueRx();
+  // END SDR ACQ - FASE 3A
   // END SDR ACQ - FASE 3
   // END SDR ACQ - FASE 1/2/2B/2C
   void trim_view (bool b);
@@ -910,9 +916,19 @@ private:
       int audioHz;
       QDateTime receivedAt; // First arrival; determines FIFO order
       QDateTime lastSeen;   // Latest eligible decode from this caller
+      // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+      // Modification by I2TPY
+      qint64 lastSeenRxSlot = -1; // Slot containing its latest eligible call
+      int missedRxPeriods = 0;    // Completed RX periods since that call
+      // END SDR ACQ - FASE 3A
   };
 
   QQueue<AcqQueuedCall> m_acqCallQueue;
+  // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+  // Modification by I2TPY
+  // Multiple FT8 decode stages or a repeated final marker must count only once.
+  qint64 m_acqLastFinalRxSlot = -1;
+  // END SDR ACQ - FASE 3A
   bool m_acqQueueSession = false;  // A CQ/QRZ has actually been transmitted
   QString m_acqQueueActiveCall;   // Partner actually transmitted to
   QString m_acqQueueSelectedCall; // Reserved before first directed TX

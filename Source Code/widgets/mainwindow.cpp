@@ -7129,6 +7129,12 @@ void MainWindow::readFromStdout()                             //readFromStdout
       } else {
         if(m_nDecodes==0 && !(m_multithreadFT8 && m_diskData)) ndecodes_label.setText("0");
       }
+      // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+      // Modification by I2TPY
+      // Only <DecodeFinished> from the live decoder may age the FIFO.
+      // This must be before decodeDone(), which resets the decoder flags.
+      acqFinishQueueRx();
+      // END SDR ACQ - FASE 3A
       decodeDone ();
       return;
     } else {
@@ -20505,6 +20511,10 @@ void MainWindow::acqResetQueueObservation(const char * reason)
         acqLogQueue("CLEAR", QString::fromLatin1(reason));
 
     m_acqCallQueue.clear();
+    // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+    // Modification by I2TPY
+    m_acqLastFinalRxSlot = -1;
+    // END SDR ACQ - FASE 3A
     m_acqQueueActiveCall.clear();
     m_acqQueueSelectedCall.clear();
     m_acqStartedFromCQ = false;
@@ -20695,6 +20705,89 @@ void MainWindow::acqReleasePartner()
     m_acqQueueActiveCall.clear();
 }
 
+// BEGIN SDR ACQ - FASE 3A - 29/12/2026
+// Modification by I2TPY
+// Use the decoder's stamped RX slot, including fractional FT4/FT2 slots.
+// Never derive a caller's age from the wall-clock arrival of a decode.
+qint64 MainWindow::acqObservedRxSlot() const
+{
+    const qint64 trMs = acqPeriodMs();
+    if (trMs <= 0 || !m_dateTimeSeqStart.isValid()) return -1;
+    return m_dateTimeSeqStart.toMSecsSinceEpoch() / trMs;
+}
+
+void MainWindow::acqFinishQueueRx()
+{
+    // This is invoked exclusively for the decoder's <DecodeFinished> marker.
+    // Exclude manual re-decodes, file playback and non-final FT8 stages.
+    // Do not call context helpers that may reset the session as a side effect.
+    if (!m_autoCQContinuous || !m_auto || !m_acqQueueSession || m_diskData ||
+        m_tune || m_specOp != SpecOp::NONE || !m_decoderBusy ||
+        dec_data.params.nagain != 0 || dec_data.params.newdat != 1 ||
+        m_acqQueueMode != m_mode || m_acqQueueDial != m_freqNominal ||
+        m_acqQueueMyCall != m_config.my_callsign() ||
+        !ui->cbAutoSeq->isVisible() || !ui->cbAutoSeq->isEnabled() ||
+        !ui->cbAutoSeq->isChecked() || ui->actionFull_Duplex_Mode->isChecked())
+        return;
+
+    // Same final-stage definition as the existing Phase 2B retry RX guard.
+    const bool finalDecode =
+        (m_mode == "FT8" && dec_data.params.nmode == 8 &&
+         (dec_data.params.nzhsym == 50 ||
+          (m_multithreadFT8 && m_hsymStop == dec_data.params.nzhsym))) ||
+        (m_mode == "FT4" && dec_data.params.nmode == 5 &&
+         dec_data.params.nzhsym == m_hsymStop) ||
+        (m_mode == "FT2" && dec_data.params.nmode == 52 &&
+         dec_data.params.nzhsym == m_hsymStop);
+    if (!finalDecode) return;
+
+    const qint64 rxSlot = acqObservedRxSlot();
+    if (rxSlot < 0 || rxSlot <= m_acqLastFinalRxSlot) return;
+    m_acqLastFinalRxSlot = rxSlot;
+
+    const int limit = m_config.autoCQFifoTimeoutRxPeriods();
+    // Iterate in FIFO order. Only remove expired waiting entries;
+    // never touch a reservation or currently active QSO.
+    for (int i = 0; i < m_acqCallQueue.size(); ) {
+        auto & entry = m_acqCallQueue[i];
+        if (entry.callsign == m_acqQueueSelectedCall ||
+            entry.callsign == m_acqQueueActiveCall) {
+            ++i;
+            continue;
+        }
+        if (entry.lastSeenRxSlot < 0) {
+            // No valid slot was recorded for this entry. Do not penalize it
+            // on the first verifiable RX completion.
+            entry.lastSeenRxSlot = rxSlot;
+            ++i;
+            continue;
+        }
+        if (entry.lastSeenRxSlot >= rxSlot) {
+            ++i; // Heard in this slot (or a later one); no missed RX.
+            continue;
+        }
+        // One increment per actual completed RX, not per elapsed slot.
+        // Keep the count even with unlimited selected; saturate at the UI max.
+        entry.missedRxPeriods = qMin(60, entry.missedRxPeriods + 1);
+        if (limit > 0 && entry.missedRxPeriods >= limit) {
+            const QString call = entry.callsign;
+            const auto now = QDateTime::currentDateTimeUtc();
+            fprintf(stderr,
+                    "SDR ACQ DIAG EXPIRE | UTC=%s | Mode=%s | Call=%s | MissedRX=%d | LimitRX=%d | AgeMs=%lld\n",
+                    now.toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                    m_mode.toLocal8Bit().constData(), call.toLocal8Bit().constData(),
+                    entry.missedRxPeriods, limit,
+                    static_cast<long long>(entry.lastSeen.msecsTo(now)));
+            fflush(stderr);
+            m_acqCallQueue.removeAt(i);
+            acqLogQueue("EXPIRE", call);
+            continue;
+        }
+        ++i;
+    }
+}
+// END SDR ACQ - FASE 3A
+
 bool MainWindow::acqSelectNext()
 {
     // Do not change DX Call, reports or TX message during transmission
@@ -20711,32 +20804,16 @@ bool MainWindow::acqSelectNext()
     // END SDR ACQ - FASE 2D
 
     const auto now = QDateTime::currentDateTimeUtc();
-    // A caller heard in the previous RX slot is eligible for a direct
-    // handoff. Older calls must be heard again. Keep the same relative
-    // age limit in every mode: three T/R periods (FT8 45 s, FT4 22.5 s,
-    // FT2 11.25 s), measured from the latest eligible decode.
-    const qint64 maxAgeMs = 3 * acqPeriodMs();
+    // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+    // Modification by I2TPY
+    // Waiting callers are expired by acqFinishQueueRx() after complete
+    // RX periods, not here by elapsed wall time. Selected/active callers
+    // remain governed by the unchanged per-message QSO retry limit.
+    // END SDR ACQ - FASE 3A
     while (!m_acqCallQueue.isEmpty())
     {
         const auto entry = m_acqCallQueue.head();
-        const qint64 ageMs = entry.lastSeen.msecsTo(now);
-        if (ageMs < 0 || ageMs > maxAgeMs)
-        {
-            // BEGIN SDR ACQ - FASE 2C-DIAG - 27/12/2026
-            // Modification by I2TPY
-            // Diagnostic only: record age at FIFO expiry.
-            fprintf(stderr,
-                    "SDR ACQ DIAG EXPIRE | UTC=%s | Mode=%s | Call=%s | AgeMs=%lld | LimitMs=%lld\n",
-                    QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
-                    m_mode.toLocal8Bit().constData(),
-                    entry.callsign.toLocal8Bit().constData(),
-                    static_cast<long long>(ageMs), static_cast<long long>(maxAgeMs));
-            fflush(stderr);
-            // END SDR ACQ - FASE 2C-DIAG
-            m_acqCallQueue.dequeue();
-            acqLogQueue("EXPIRE", entry.callsign);
-            continue;
-        }
+        const qint64 ageMs = entry.lastSeen.msecsTo(now); // Diagnostics only.
 
         // Reserve before processMessage; subsequent decodes cannot
         // overwrite the partner while TX is still being prepared.
@@ -20883,6 +20960,14 @@ void MainWindow::acqObserveDecode(DecodedText const& message)
         return;
 
     const auto now = QDateTime::currentDateTimeUtc();
+    // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+    // Modification by I2TPY
+    // Ignore an old decoder replay once a newer RX slot has completed.
+    // A late decode within the same slot can still renew the caller.
+    const qint64 rxSlot = acqObservedRxSlot();
+    if (rxSlot >= 0 && rxSlot < m_acqLastFinalRxSlot)
+        return;
+    // END SDR ACQ - FASE 3A
 
     for (auto & entry : m_acqCallQueue)
     {
@@ -20894,6 +20979,15 @@ void MainWindow::acqObserveDecode(DecodedText const& message)
             entry.rawDecode = message.string();
             entry.audioHz = message.frequencyOffset();
             entry.lastSeen = now;
+            // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+            // Modification by I2TPY
+            // The latest eligible decode renews only this caller.
+            // Do not renew on an invalid timestamp or an older decode.
+            if (rxSlot >= 0 && rxSlot >= entry.lastSeenRxSlot) {
+                entry.lastSeenRxSlot = rxSlot;
+                entry.missedRxPeriods = 0;
+            }
+            // END SDR ACQ - FASE 3A
             acqLogQueue("UPDATE", from);
             return;
         }
@@ -20915,6 +21009,11 @@ void MainWindow::acqObserveDecode(DecodedText const& message)
     entry.audioHz = message.frequencyOffset();
     entry.receivedAt = now;
     entry.lastSeen = now;
+    // BEGIN SDR ACQ - FASE 3A - 29/12/2026
+    // Modification by I2TPY
+    entry.lastSeenRxSlot = rxSlot;
+    entry.missedRxPeriods = 0;
+    // END SDR ACQ - FASE 3A
     m_acqCallQueue.enqueue(entry);
     acqLogQueue("ADD", from);
 }
