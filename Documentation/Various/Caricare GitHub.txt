@@ -1,0 +1,78 @@
+
+================================================================================================
+COPIARE PRIMA VOLTA CODICI SORGENTI
+Al primo caricamento potrebbe aprirsi il browser per autenticarti su GitHub.
+
+git clone https://github.com/apozzon/WS-3.2.1-Modified-SDR-Latency-Compensation-AutoCQ.git GitHub
+
+cd GitHub
+robocopy "C:\WSJTX\WSJT-3.2.1 - SDR ACQ2" "C:\WSJTX\GitHub\Source Code" /E /XD .git
+git add "Source Code"
+git status
+git commit -m "WSJT-X 3.2.1 - SDR Latency Compensation and AutoCQ"
+git push origin main
+
+
+================================================================================================
+FUTURI AGGIORNAMENTI
+Una volta effettuato il primo caricamento, sarà sufficiente ripetere questi comandi:
+cd /d C:\WSJTX\GitHub
+git pull --ff-only origin main
+robocopy "C:\WSJTX\WSJT-3.2.1 - SDR ACQ2" "C:\WSJTX\GitHub\Source Code" /E /XD .git
+git add "Source Code"
+git status
+git commit -m "Source code update"
+git push origin main
+
+
+
+================================================================================================
+COPIARE PORTABLE VERSION
+Aggiornare file RAR
+
+cd /d C:\WSJTX\GitHub
+git pull --ff-only origin main
+robocopy "C:\WSJTX\WSJT-SDR-ACQ-Portable.rar" "C:\WSJTX\GitHub\Source Code" /E /XD .git
+cd /d C:\WSJTX\GitHub
+git pull --ff-only origin main
+copy /Y "C:\WSJTX\WSJT-SDR-ACQ-Portable.rar" "Eseguibili\WSJT-SDR-ACQ-Portable.rar"
+git add "Eseguibili/WSJT-SDR-ACQ-Portable.rar"
+git commit -m "Aggiornamento Portable - AutoCQ Fase 2D"
+git push origin main
+
+
+================================================================================================
+COPIARE DOCUMNTAZIONE
+Aggiornare file RAR
+
+cd /d C:\WSJTX\GitHub
+git pull --ff-only origin main
+robocopy "C:\WSJTX\Documentation" "C:\WSJTX\GitHub\Documentation" /E /XD .git
+cd /d C:\WSJTX\GitHub
+git pull --ff-only origin main
+copy /Y "C:\WSJTX\Documentation" "https://github.com/apozzon/WS-3.2.1-Modified-SDR-Latency-Compensation-AutoCQ/Documentation"
+git add "Documentation"
+git commit -m "Documentation"
+git push origin main
+
+
+
+
+
+
+
+================================================================================================
+se disallineati
+git push --force-with-lease origin main
+
+
+
+================================================================================================
+Riepilogo dei comandi Git
+
+git clone	Scarica il repository sul PC
+git pull	Riceve gli aggiornamenti da GitHub
+git add	    Prepara i file da registrare
+git status	Mostra lo stato delle modifiche
+git commit	Registra localmente le modifiche
+git push	Trasferisce le modifiche su GitHub

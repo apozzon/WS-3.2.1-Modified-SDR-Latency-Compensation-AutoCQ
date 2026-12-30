@@ -1,0 +1,29 @@
+Get-ChildItem "C:\WSJTX\WS321-AL-SDR-BETA" -Force |
+Select-Object Name,Length,LastWriteTime
+
+
+Get-ChildItem "C:\WSJTX\WS321-AL-SDR-BETA" -Recurse -File `
+-Include *.exe |
+Select-Object FullName,Length
+
+Select-String `
+-Path "C:\WSJTX\WSJT-3.2.1 - SDR ACQ2\widgets\mainwindow.cpp" `
+-Pattern "i2tpy" `
+-Context 0,1
+
+
+
+Get-ChildItem "C:\WSJTX\WS321-AL-SDR-BETA" -Recurse -Include * |
+Select-String -Pattern "houndQueueTextBrowser"
+
+
+
+
+
+
+
+
+Select-String `
+-Path "C:\WSJTX\WSJT-Z-2.0.23\widgets\mainwindow.cpp" `
+-Pattern "m_nextCall=" `
+-Context 0,1

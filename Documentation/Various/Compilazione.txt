@@ -1,0 +1,23 @@
+
+copiare build da sorgenti
+
+cmake \
+-S "/c/WSJTX/WS-3.2.1 - STD" \
+-B "/c/WSJTX/build-WS321-STD" \
+-DDUMPCPP_Executable=C:/apps/msys64/ucrt64/bin/dumpcpp-qt5.exe \
+-DDUMPCPP=C:/apps/msys64/ucrt64/bin/dumpcpp-qt5.exe \
+-G Ninja \
+-DCMAKE_BUILD_TYPE=Debug \
+-DCMAKE_PREFIX_PATH=C:/apps/msys64/ucrt64 \
+-DCMAKE_C_COMPILER=C:/apps/msys64/ucrt64/bin/gcc.exe \
+-DCMAKE_CXX_COMPILER=C:/apps/msys64/ucrt64/bin/g++.exe \
+-DCMAKE_Fortran_COMPILER=C:/apps/msys64/ucrt64/bin/gfortran.exe \
+-DDUMPCPP_Executable=C:/apps/msys64/ucrt64/bin/dumpcpp-qt5.exe \
+-DFFTW3_INCLUDE_DIR=C:/apps/msys64/ucrt64/include \
+-DHamlib_INCLUDE_DIR="C:/Program Files/hamlib-w64-4.7.2/include" \
+-DHamlib_LIBRARY=C:/WSJTX/hamlib-fix/libhamlib-4.dll.a \
+-DWSJT_GENERATE_DOCS=OFF
+
+
+
+cmake --build "/c/WSJTX/build-WS321-STD" --parallel 4
