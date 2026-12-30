@@ -50,8 +50,8 @@ git pull --ff-only origin main
 robocopy "C:\WSJTX\Documentation" "C:\WSJTX\GitHub\Documentation" /E /XD .git
 cd /d C:\WSJTX\GitHub
 git pull --ff-only origin main
-copy /Y "C:\WSJTX\Documentation" "https://github.com/apozzon/WS-3.2.1-Modified-SDR-Latency-Compensation-AutoCQ/Documentation"
 git add "Documentation"
+copy /Y "C:\WSJTX\Documentation" "https://github.com/apozzon/WS-3.2.1-Modified-SDR-Latency-Compensation-AutoCQ/Documentation"
 git commit -m "Documentation"
 git push origin main
 
