@@ -787,7 +787,7 @@ text message.</string>
               <item row="6" column="0">
                <widget class="QLabel" name="label_28">
                 <property name="text">
-                 <string>Max attempt to reply to an incoming call or report</string>
+                 <string>Max attempt to reply in AutoCQ mode</string>
                 </property>
                </widget>
               </item>
@@ -817,8 +817,6 @@ text message.</string>
                 </property>
                </widget>
               </item>
-              <!-- BEGIN SDR ACQ - FASE 3A - 29/12/2026 -->
-              <!-- Modification by I2TPY: timeout for waiting callers, measured in completed RX periods. -->
               <item row="7" column="0">
                <widget class="QLabel" name="lblAutoCQFifoTimeoutRxPeriods">
                 <property name="text">
@@ -831,14 +829,14 @@ text message.</string>
               </item>
               <item row="7" column="1">
                <widget class="QSpinBox" name="sbAutoCQFifoTimeoutRxPeriods">
-                <property name="toolTip">
-                 <string>Remove a waiting caller after this many completed RX periods without a new call. A repeated call resets its count without changing FIFO position. 0 = unlimited; 4 is about 120 s in FT8, 60 s in FT4, 30 s in FT2.</string>
-                </property>
                 <property name="maximumSize">
                  <size>
                   <width>120</width>
                   <height>16777215</height>
                  </size>
+                </property>
+                <property name="toolTip">
+                 <string>Remove a waiting caller after this many completed RX periods without a new call. A repeated call resets its count without changing FIFO position. 0 = unlimited; 4 is about 120 s in FT8, 60 s in FT4, 30 s in FT2.</string>
                 </property>
                 <property name="specialValueText">
                  <string>Unlimited</string>
@@ -854,7 +852,6 @@ text message.</string>
                 </property>
                </widget>
               </item>
-              <!-- END SDR ACQ - FASE 3A -->
              </layout>
             </widget>
            </item>
@@ -5607,13 +5604,13 @@ Right click for insert and delete options.</string>
   </connection>
  </connections>
  <buttongroups>
-  <buttongroup name="TX_audio_source_button_group"/>
-  <buttongroup name="TX_mode_button_group"/>
+  <buttongroup name="split_mode_button_group"/>
   <buttongroup name="special_op_activity_button_group"/>
   <buttongroup name="CAT_handshake_button_group"/>
   <buttongroup name="CAT_data_bits_button_group"/>
-  <buttongroup name="PTT_method_button_group"/>
-  <buttongroup name="split_mode_button_group"/>
+  <buttongroup name="TX_audio_source_button_group"/>
   <buttongroup name="CAT_stop_bits_button_group"/>
+  <buttongroup name="TX_mode_button_group"/>
+  <buttongroup name="PTT_method_button_group"/>
  </buttongroups>
 </ui>

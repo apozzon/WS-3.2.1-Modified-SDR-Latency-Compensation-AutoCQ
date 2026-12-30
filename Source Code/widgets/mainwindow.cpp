@@ -6159,6 +6159,19 @@ void MainWindow::msgAvgDecode2()
 
 void MainWindow::decode()                                       //decode()
 {
+  // BEGIN SDR ACQ - FASE 4D DIAG - 30/12/2026
+  // Modification by I2TPY - diagnostics only, no timing or sequencing change.
+  if (m_decoderBusy && m_autoCQContinuous && acqPeriodMs() > 0 &&
+      !m_diskData && m_specOp == SpecOp::NONE && !m_tune)
+  {
+      fprintf(stderr, "SDR ACQ TIMING | SKIP BUSY | UTC=%s | Mode=%s | Duplex=%d | IH=%d | Stage=%d | PreviousStamp=%s | PTT=%d\n",
+              QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+              m_mode.toLocal8Bit().constData(), int(acqDuplexActive()), int(m_ihsym),
+              int(dec_data.params.nzhsym), m_dateTimeSeqStart.toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+              int(g_iptt));
+      fflush(stderr);
+  }
+  // END SDR ACQ - FASE 4D DIAG
   if(m_decoderBusy) return;                          //Don't start decoder if it's already busy.
   m_fetched=0;
   QDateTime now = QDateTime::currentDateTimeUtc ();
@@ -6180,7 +6193,15 @@ void MainWindow::decode()                                       //decode()
     dec_data.params.nutc=dec_data.params.nutc/100;
   }
   if(dec_data.params.nagain==0 && dec_data.params.newdat==1 && (!m_diskData)) {
-    m_dateTimeSeqStart = qt_truncate_date_time_to (QDateTime::currentDateTimeUtc (), m_TRperiod * 1.e3);
+    // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+    // Modification by I2TPY
+    // RX sample periods are shifted by the configured Detector delay.
+    // Use their nominal (undelayed) UTC stamp, only in Full Duplex AutoCQ.
+    auto acqRxClock = QDateTime::currentDateTimeUtc();
+    if (acqDuplexActive())
+        acqRxClock = acqRxClock.addMSecs(-m_config.rxDelay(m_mode));
+    m_dateTimeSeqStart = qt_truncate_date_time_to (acqRxClock, m_TRperiod * 1.e3);
+    // END SDR ACQ - FASE 4D
     auto t = m_dateTimeSeqStart.time ();
     dec_data.params.nutc = t.hour () * 100 + t.minute ();
     if (m_TRperiod < 60.)
@@ -6430,6 +6451,22 @@ void MainWindow::decode()                                       //decode()
         mem_jt9->lock ();
         memcpy(to, from, qMin(mem_jt9->size(), size));
         mem_jt9->unlock ();
+        // BEGIN SDR ACQ - FASE 4D DIAG - 30/12/2026
+        // Modification by I2TPY - diagnostics only, no timing or sequencing change.
+        if (m_autoCQContinuous && acqPeriodMs() > 0 &&
+            !m_diskData && m_specOp == SpecOp::NONE && !m_tune)
+        {
+            fprintf(stderr, "SDR ACQ TIMING | DECODE START | UTC=%s | Mode=%s | Duplex=%d | Stamp=%s | Slot=%lld | NUTC=%d | IH=%d | Stage=%d | MTD=%d | DecoderStart=%d | MTDdelay=%d | RxDelay=%d | TxAdvance=%d | PTT=%d\n",
+                    QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                    m_mode.toLocal8Bit().constData(), int(acqDuplexActive()),
+                    m_dateTimeSeqStart.toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                    static_cast<long long>(acqObservedRxSlot()), int(dec_data.params.nutc),
+                    int(m_ihsym), int(dec_data.params.nzhsym), int(m_multithreadFT8),
+                    int(m_ft8DecoderStart), int(m_delay), int(m_config.rxDelay(m_mode)),
+                    int(m_config.txAdvance(m_mode)), int(g_iptt));
+            fflush(stderr);
+        }
+        // END SDR ACQ - FASE 4D DIAG
         to_jt9(m_ihsym,1,-1);                //Send m_ihsym to jt9[.exe] and start decoding
         decodeBusy(true);
       }
@@ -6575,6 +6612,11 @@ void MainWindow::decodeDone ()
        dec_data.params.nzhsym == m_hsymStop);
   if (acqTrMs > 0 && m_acqRetryRxEndMs > 0 && acqFinalDecode &&
       acqFifoControls() && m_dateTimeSeqStart.isValid() &&
+      // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+      // Modification by I2TPY
+      // Full duplex can finish a TX-slot decode as well.
+      // END SDR ACQ - FASE 4D
+      !acqDuplexMonitorSlot(acqObservedRxSlot()) &&
       m_dateTimeSeqStart.toMSecsSinceEpoch() == m_acqRetryRxEndMs - acqTrMs)
     m_acqRetryRxDecoded = true;
 
@@ -7083,6 +7125,26 @@ void MainWindow::readFromStdout()                             //readFromStdout
       // truncate before line ending chars
       line_read = line_read.left (p - line_read.constData ());
     }
+    // BEGIN SDR ACQ - FASE 4D DIAG - 30/12/2026
+    // Modification by I2TPY - diagnostics only, no timing or sequencing change.
+    const bool acqDiagTiming = m_autoCQContinuous && acqPeriodMs() > 0 &&
+        !m_diskData && m_specOp == SpecOp::NONE && !m_tune;
+    const bool acqDiagCall = acqDiagTiming &&
+        (the_line.contains(" " + m_config.my_callsign() + " ") ||
+         the_line.contains(" <" + m_config.my_callsign() + "> "));
+    if (acqDiagTiming && (acqDiagCall || line_read.contains("<DecodeFinished>")))
+    {
+        fprintf(stderr, "SDR ACQ TIMING | %s | UTC=%s | Mode=%s | Duplex=%d | Stamp=%s | Slot=%lld | LastTXSlot=%lld | Busy=%d | PTT=%d | Transmitting=%d | Stage=%d | NewDat=%d | Again=%d | Raw=[%s]\n",
+                line_read.contains("<DecodeFinished>") ? "DECODE FINISH" : "DECODE LINE",
+                QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                m_mode.toLocal8Bit().constData(), int(acqDuplexActive()),
+                m_dateTimeSeqStart.toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                static_cast<long long>(acqObservedRxSlot()), static_cast<long long>(m_acqTxSlot),
+                int(m_decoderBusy), int(g_iptt), int(m_transmitting), int(dec_data.params.nzhsym),
+                int(dec_data.params.newdat), int(dec_data.params.nagain), line_read.constData());
+        fflush(stderr);
+    }
+    // END SDR ACQ - FASE 4D DIAG
     if(bDisplayPoints) line_read=line_read.replace("a7","  ");
     bool haveFSpread {false};
     bool blockUDP {false};                   // allow udp spotting (JTAlert) for all non-filtered messages
@@ -7199,6 +7261,61 @@ void MainWindow::readFromStdout()                             //readFromStdout
       }
       write_all("Rx", line_read.trimmed());
     }   // Filtering out some false decodes, and don't write all.txt for such
+
+      // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+      // Modification by I2TPY
+      // Separate the TX-period monitor path from every automatic ARRIVAL
+      // path below (FIFO, native Wait & Reply, auto_sequence, received report,
+      // and automatic logging). The real decoder line and ALL.TXT stay intact.
+      // BEGIN SDR ACQ - FASE 4D DIAG - 30/12/2026
+      // Modification by I2TPY - diagnostics only, no timing or sequencing change.
+      if (acqDiagCall)
+      {
+          fprintf(stderr, "SDR ACQ TIMING | CLASS | UTC=%s | RawUTC=%s | Stamp=%s | Monitor=%d | Own=%d | SlotMonitor=%d | TimestampOK=%d | Session=%d | Busy=%d | PTT=%d | Tx=%d | Progress=%d | Raw=[%s]\n",
+                  QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                  decodedtext0.mid(0,6).toLocal8Bit().constData(),
+                  m_dateTimeSeqStart.toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                  int(acqDuplexMonitorDecode(decodedtext0)), int(acqDuplexOwnEcho(decodedtext0)),
+                  int(acqDuplexMonitorSlot(acqObservedRxSlot())),
+                  int(m_dateTimeSeqStart.isValid() && decodedtext0.mid(0,6) == m_dateTimeSeqStart.toString("hhmmss")),
+                  int(m_acqQueueSession), int(m_decoderBusy), int(g_iptt), int(m_ntx),
+                  int(m_QSOProgress), decodedtext0.string().toLocal8Bit().constData());
+          fflush(stderr);
+      }
+      // END SDR ACQ - FASE 4D DIAG
+      if (acqDuplexMonitorDecode(decodedtext0))
+      {
+          if (line_read.left(6) != m_tBlankLine) {
+              ui->decodedTextBrowser->new_period();
+              if (m_config.insert_blank())
+                  ui->decodedTextBrowser->insertLineSpacer(
+                      tr("------ %1 UTC - Full duplex monitor ------").arg(decodedtext0.mid(0,6)));
+              m_tBlankLine = line_read.left(6);
+          }
+          const bool ownEcho = acqDuplexOwnEcho(decodedtext0);
+          // Show actual RF RX data (S/N, DT, audio frequency), not synthetic
+          // yellow TX lines. Monitoring bypasses display-only filters; mute
+          // alerts and don't send these lines to automatic spotting/reply tools.
+          bool acqMonitorMuted = true;
+          QString acqMonitorGrid;
+          ui->decodedTextBrowser->displayDecodedText(decodedtext0, m_config.my_callsign(),
+              m_mode, m_config.DXCC(), m_logBook, m_currentBandPeriod, m_config.ppfx(),
+              false, false, 0.0, false, -99, "", acqMonitorMuted, acqMonitorGrid);
+          if (m_position != 0) ui->decodedTextBrowser->horizontalScrollBar()->setValue(m_position);
+          if (ownEcho) {
+              ui->decodedTextBrowser2->displayDecodedText(decodedtext0, m_config.my_callsign(),
+                  m_mode, m_config.DXCC(), m_logBook, m_currentBandPeriod, m_config.ppfx(),
+                  false, false, 0.0, false, -99, "", acqMonitorMuted, acqMonitorGrid);
+              fprintf(stderr, "SDR ACQ DUPLEX | OWN RX | Mode=%s | SNR=%d | Freq=%d | Raw=[%s]\n",
+                  m_mode.toLocal8Bit().constData(), decodedtext0.snr(), decodedtext0.frequencyOffset(),
+                  decodedtext0.string().toLocal8Bit().constData());
+              fflush(stderr);
+          }
+          if (m_mode=="FT8" && ((m_multithreadFT8 && m_ft8DecoderStart<2) || m_freqNominal>45000000))
+              earlyDecodes.append(line_read);
+          continue; // still consume the decoder's subsequent <DecodeFinished>
+      }
+      // END SDR ACQ - FASE 4D
 
       if (m_mode=="Q65" && m_specOp==SpecOp::Q65_PILEUP) {
         QString deCall;
@@ -8543,6 +8660,11 @@ void MainWindow::auto_sequence (DecodedText const& message, unsigned start_toler
   // Protect the reserved partner; retain the native QSO sequence.
   // Preserve native QRM protection for messages sent by the active partner
   // to somebody else, but never let another caller take over the QSO.
+  // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+  // Modification by I2TPY
+  // Also protect a direct invocation of the arrival sequencer.
+  if (acqDuplexMonitorDecode(message)) return;
+  // END SDR ACQ - FASE 4D
   if (acqFifoControls())
   {
     const auto words = message.messageWords();
@@ -9382,9 +9504,29 @@ void MainWindow::guiUpdate()
       const qint64 acqTrMs = acqPeriodMs();
       if (acqTrMs > 0 && m_autoCQContinuous && m_specOp == SpecOp::NONE && !m_tune)
       {
+        // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+        // Modification by I2TPY
+        // Resolve an old session before recording this new nominal TX slot.
+        acqQueueContextValid();
+        // END SDR ACQ - FASE 4D
         // Same compensated UTC time as the TX scheduler, including fractional
         // periods (FT4 7500 ms, FT2 3750 ms) and midnight rollover.
         m_acqTxSlot = (QDateTime::currentMSecsSinceEpoch() + TX_ADVANCE_MS) / acqTrMs;
+        // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+        // Modification by I2TPY
+        // Record even with Full Duplex OFF, so a live toggle is safe.
+        acqRememberTxSlot(m_acqTxSlot);
+        // BEGIN SDR ACQ - FASE 4D DIAG - 30/12/2026
+        // Modification by I2TPY - diagnostics only, no timing or sequencing change.
+        fprintf(stderr, "SDR ACQ TIMING | TX PTT REQUEST | UTC=%s | Mode=%s | Duplex=%d | Slot=%lld | Busy=%d | Stamp=%s | Tx=%d | Message=[%s]\n",
+                QDateTime::currentDateTimeUtc().toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                m_mode.toLocal8Bit().constData(), int(acqDuplexActive()),
+                static_cast<long long>(m_acqTxSlot), int(m_decoderBusy),
+                m_dateTimeSeqStart.toString("hh:mm:ss.zzz").toLocal8Bit().constData(),
+                int(m_ntx), txMsg.toLocal8Bit().constData());
+        fflush(stderr);
+        // END SDR ACQ - FASE 4D DIAG
+        // END SDR ACQ - FASE 4D
       }
       // END SDR ACQ - FASE 1/2B/2C
       setRig ();
@@ -20597,9 +20739,12 @@ void MainWindow::acqRefreshQueueDisplay()
     else if (m_tx_inhibited)             progress << tr("TX inhibited");
     else if (!ui->cbAutoSeq->isChecked() || !ui->cbAutoSeq->isEnabled() ||
              !ui->cbAutoSeq->isVisible()) progress << tr("Auto Seq unavailable");
-    else if (ui->actionFull_Duplex_Mode->isChecked())
-                                        progress << tr("Full duplex - FIFO unavailable");
     else if (!m_auto && !m_acqQsoCompleted) progress << tr("Enable TX is off");
+    // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+    // Modification by I2TPY
+    if (ui->actionFull_Duplex_Mode->isChecked())
+        progress << tr("Full duplex - TX monitoring");
+    // END SDR ACQ - FASE 4D
 
     const QString text = progress.join(QLatin1Char('\n'));
     if (ui->acqProgressText->toPlainText() != text)
@@ -20644,6 +20789,10 @@ void MainWindow::acqResetQueueObservation(const char * reason)
     m_acqStartedFromCQ = false;
     m_acqQsoCompleted = false;
     m_acqTxSlot = -1;
+    // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+    // Modification by I2TPY
+    m_acqDuplexTxSlots.clear(); // never mix operating contexts
+    // END SDR ACQ - FASE 4D
     m_acqUnansweredCount = 0;
     m_acqLastTxMessage.clear();
     acqClearRetryWait();
@@ -20688,6 +20837,68 @@ bool MainWindow::acqQueueContextValid()
     return !m_tune;
 }
 
+// BEGIN SDR ACQ - FASE 4D - 30/12/2026
+// Modification by I2TPY
+// Full duplex is a display/decoder feature; never enable this path in
+// manual AutoCQ-off QSOs, contests, Fox/Hound, Tune or disk playback.
+bool MainWindow::acqDuplexActive() const
+{
+    return m_autoCQContinuous && acqPeriodMs() > 0 &&
+        m_specOp == SpecOp::NONE && !m_diskData && !m_tune &&
+        ui->actionFull_Duplex_Mode->isChecked();
+}
+
+void MainWindow::acqRememberTxSlot(qint64 slot)
+{
+    if (slot < 0) return;
+    if (!m_acqDuplexTxSlots.isEmpty() && slot < m_acqDuplexTxSlots.back())
+        m_acqDuplexTxSlots.clear(); // clock adjusted backwards
+    if (!m_acqDuplexTxSlots.contains(slot)) m_acqDuplexTxSlots.enqueue(slot);
+    // Keep a short history, not just the current Tx-first setting. A late
+    // decoder can finish after PTT drops or after a manual parity change.
+    while (m_acqDuplexTxSlots.size() > 16) m_acqDuplexTxSlots.dequeue();
+}
+
+bool MainWindow::acqDuplexMonitorSlot(qint64 slot) const
+{
+    if (!acqDuplexActive()) return false;
+    // No reliable current session or TX history: display only until a
+    // real CQ has established the context. Never age callers on old data.
+    if (!m_acqQueueSession || m_acqQueueMode != m_mode ||
+        m_acqQueueDial != m_freqNominal || m_acqQueueMyCall != m_config.my_callsign() ||
+        slot < 0 || m_acqDuplexTxSlots.isEmpty() ||
+        slot < m_acqDuplexTxSlots.head())
+        return true;
+    return m_acqDuplexTxSlots.contains(slot);
+}
+
+bool MainWindow::acqDuplexOwnEcho(DecodedText const& message) const
+{
+    if (!acqDuplexActive() || message.isTX()) return false;
+    QString sender, grid;
+    message.deCallAndGrid(sender, grid);
+    sender = sender.trimmed().toUpper();
+    sender.remove('<').remove('>');
+    if (sender.isEmpty()) return false;
+    return Radio::base_callsign(sender) ==
+        Radio::base_callsign(m_config.my_callsign().trimmed().toUpper());
+}
+
+bool MainWindow::acqDuplexMonitorDecode(DecodedText const& message) const
+{
+    if (!acqDuplexActive()) return false;
+    // Our decoded downlink must never be treated as a response, even if
+    // extreme latency placed it in another slot. Also display-only for
+    // stale/manual decoder output or an unverifiable timestamp.
+    if (acqDuplexOwnEcho(message) || message.isTX() ||
+        !m_decoderBusy || dec_data.params.nagain != 0 ||
+        dec_data.params.newdat != 1 || !m_dateTimeSeqStart.isValid() ||
+        message.mid(0,6) != m_dateTimeSeqStart.toString("hhmmss"))
+        return true;
+    return acqDuplexMonitorSlot(acqObservedRxSlot());
+}
+// END SDR ACQ - FASE 4D
+
 bool MainWindow::acqFifoControls()
 {
     // BEGIN SDR ACQ - FASE 2D - 27/12/2026
@@ -20696,8 +20907,11 @@ bool MainWindow::acqFifoControls()
     return acqQueueContextValid() &&
         (m_acqQueueSession || (m_ntx == 6 && m_QSOProgress == CALLING)) &&
         ui->cbAutoSeq->isVisible() && ui->cbAutoSeq->isEnabled() &&
-        ui->cbAutoSeq->isChecked() &&
-        !ui->actionFull_Duplex_Mode->isChecked();
+        // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+        // Modification by I2TPY
+        // Full Duplex uses the same FIFO; the decode-arrival path filters TX slots.
+        // END SDR ACQ - FASE 4D
+        ui->cbAutoSeq->isChecked();
     // END SDR ACQ - FASE 2D
 }
 
@@ -20876,13 +21090,17 @@ void MainWindow::acqFinishQueueRx()
     // This is invoked exclusively for the decoder's <DecodeFinished> marker.
     // Exclude manual re-decodes, file playback and non-final FT8 stages.
     // Do not call context helpers that may reset the session as a side effect.
+    // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+    // Modification by I2TPY
+    // Full Duplex is allowed; its actual TX slots are excluded below.
+    // END SDR ACQ - FASE 4D
     if (!m_autoCQContinuous || !m_auto || !m_acqQueueSession || m_diskData ||
         m_tune || m_specOp != SpecOp::NONE || !m_decoderBusy ||
         dec_data.params.nagain != 0 || dec_data.params.newdat != 1 ||
         m_acqQueueMode != m_mode || m_acqQueueDial != m_freqNominal ||
         m_acqQueueMyCall != m_config.my_callsign() ||
         !ui->cbAutoSeq->isVisible() || !ui->cbAutoSeq->isEnabled() ||
-        !ui->cbAutoSeq->isChecked() || ui->actionFull_Duplex_Mode->isChecked())
+        !ui->cbAutoSeq->isChecked())
         return;
 
     // Same final-stage definition as the existing Phase 2B retry RX guard.
@@ -20897,6 +21115,19 @@ void MainWindow::acqFinishQueueRx()
     if (!finalDecode) return;
 
     const qint64 rxSlot = acqObservedRxSlot();
+    // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+    // Modification by I2TPY
+    // TX slot decodes are for monitoring: no expiry and no movement
+    // of the last completed RX watermark, even after PTT-down.
+    if (acqDuplexMonitorSlot(rxSlot)) {
+        if (m_acqDuplexTxSlots.contains(rxSlot)) {
+            fprintf(stderr, "SDR ACQ DUPLEX | TX SLOT | Slot=%lld | No FIFO aging\n",
+                    static_cast<long long>(rxSlot));
+            fflush(stderr);
+        }
+        return;
+    }
+    // END SDR ACQ - FASE 4D
     if (rxSlot < 0 || rxSlot <= m_acqLastFinalRxSlot) return;
     m_acqLastFinalRxSlot = rxSlot;
 
@@ -20957,12 +21188,16 @@ void MainWindow::acqFinishQueueRx()
 // Read-only guard: a click must not reset a session or change native state.
 bool MainWindow::acqManualQueueContext() const
 {
+    // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+    // Modification by I2TPY
+    // Explicit operator pins remain available from the full-duplex monitor.
+    // END SDR ACQ - FASE 4D
     return m_autoCQContinuous && acqPeriodMs() > 0 && m_specOp == SpecOp::NONE &&
         m_acqQueueSession && !m_diskData && !m_tune &&
         m_acqQueueMode == m_mode && m_acqQueueDial == m_freqNominal &&
         m_acqQueueMyCall == m_config.my_callsign() &&
         ui->cbAutoSeq->isVisible() && ui->cbAutoSeq->isEnabled() &&
-        ui->cbAutoSeq->isChecked() && !ui->actionFull_Duplex_Mode->isChecked();
+        ui->cbAutoSeq->isChecked();
 }
 
 // Decode sender, NOT the first (destination) callsign in a directed QSO.
@@ -21373,6 +21608,11 @@ void MainWindow::acqObserveDecode(DecodedText const& message)
     if (!acqQueueContextValid() || !m_acqQueueSession || !m_auto)
         return;
 
+    // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+    // Modification by I2TPY
+    // Only eligible RX arrival data may create or renew an automatic entry.
+    if (acqDuplexMonitorDecode(message)) return;
+    // END SDR ACQ - FASE 4D
     if (message.isTX() || !message.isStandardMessage() || message.isLowConfidence())
         return;
 
@@ -21590,10 +21830,14 @@ void MainWindow::on_pbAutoCQContinuous_toggled(bool enabled)
     // BEGIN SDR ACQ - FASE 1/2/2C - 26/12/2026
     // Modification by I2TPY
     // Reset FIFO session and disarm the competing selector on activation.
+    // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+    // Modification by I2TPY
+    // Best S&P must also yield to FIFO with Full Duplex enabled.
+    // END SDR ACQ - FASE 4D
     if (enabled && m_specOp == SpecOp::NONE && m_bBestSPArmed &&
         (m_mode == "FT4" || m_mode == "FT2") &&
         ui->cbAutoSeq->isVisible() && ui->cbAutoSeq->isEnabled() &&
-        ui->cbAutoSeq->isChecked() && !ui->actionFull_Duplex_Mode->isChecked())
+        ui->cbAutoSeq->isChecked())
         on_pbBestSP_clicked();
 
     // Halt Tx and watchdog also uncheck this button.

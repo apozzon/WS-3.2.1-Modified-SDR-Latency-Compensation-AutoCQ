@@ -534,6 +534,15 @@ private:
   qint64 acqPeriodMs() const;
   bool acqQueueContextValid();
   bool acqFifoControls();
+  // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+  // Modification by I2TPY
+  // Full duplex: separate TX-slot monitoring from RX QSO processing.
+  bool acqDuplexActive() const;
+  void acqRememberTxSlot(qint64 slot);
+  bool acqDuplexMonitorSlot(qint64 slot) const;
+  bool acqDuplexOwnEcho(DecodedText const& message) const;
+  bool acqDuplexMonitorDecode(DecodedText const& message) const;
+  // END SDR ACQ - FASE 4D
   bool acqSelectNext();
   bool acqFifoAllowsMessage(DecodedText const& message);
   void acqReleasePartner();
@@ -895,6 +904,12 @@ private:
   // FIFO declarations and persistent state.
   // Phase 2b/2c: the last permitted TX is followed by a full RX slot.
   qint64 m_acqTxSlot = -1;        // Nominal slot index, including TX advance
+  // BEGIN SDR ACQ - FASE 4D - 30/12/2026
+  // Modification by I2TPY
+  // Real nominal TX slots, independent of the current checkbox parity
+  // and of the wall-clock arrival time of delayed decoder output.
+  QQueue<qint64> m_acqDuplexTxSlots;
+  // END SDR ACQ - FASE 4D
   qint64 m_acqRetryRxEndMs = 0;   // Nonzero while awaiting the final reply
   int m_acqRetryTx = 0;           // TX message number being timed out
   bool m_acqRetryRxDecoded = false; // Final decoder stage for expected RX slot
