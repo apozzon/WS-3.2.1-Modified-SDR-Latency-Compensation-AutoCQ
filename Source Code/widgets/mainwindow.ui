@@ -2945,7 +2945,10 @@ Double-click to reset to the standard 73 message</string>
                           <property name="sizePolicy">
                            <sizepolicy hsizetype="Ignored" vsizetype="Ignored"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy>
                           </property>
-                          <property name="toolTip"><string>Callers awaiting their turn, in FIFO order. Wait is measured from the first call.</string></property>
+                          <!-- BEGIN SDR ACQ - FASE 4 - 29/12/2026 -->
+                          <!-- Modification by I2TPY: manual insertion and removal instructions. -->
+                          <property name="toolTip"><string>Callers awaiting their turn, in FIFO order. Ctrl+double-click a received message to add its sender (M = manual, no inactivity timeout). Right-click a waiting row to remove it. Wait is measured from the first call.</string></property>
+                          <!-- END SDR ACQ - FASE 4 -->
                           <property name="focusPolicy"><enum>Qt::FocusPolicy::NoFocus</enum></property>
                           <property name="editTriggers"><set>QAbstractItemView::EditTrigger::NoEditTriggers</set></property>
                           <property name="selectionMode"><enum>QAbstractItemView::SelectionMode::NoSelection</enum></property>

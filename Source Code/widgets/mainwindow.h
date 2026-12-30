@@ -554,6 +554,18 @@ private:
   qint64 acqObservedRxSlot() const;
   void acqFinishQueueRx();
   // END SDR ACQ - FASE 3A
+  // BEGIN SDR ACQ - FASE 4 - 29/12/2026
+  // Modification by I2TPY
+  // Manual actions mutate waiting entries only; normal selection owns TX.
+  bool acqManualQueueContext() const;
+  bool acqManualDecode(DecodedText const& message, QString& sender, QString& grid) const;
+  void acqManualQueueAdd(DecodedText const& message);
+  void acqManualQueueRemove(QString const& callsign, QDateTime const& addedAt);
+  void acqRefreshManualDecode(DecodedText const& message);
+  bool acqPrepareManualCall(DecodedText const& message, QString const& callsign,
+                            QString const& grid, int audioHz, QString const& report);
+  bool acqFinishManualBusy();
+  // END SDR ACQ - FASE 4
   // END SDR ACQ - FASE 3
   // END SDR ACQ - FASE 1/2/2B/2C
   void trim_view (bool b);
@@ -921,6 +933,12 @@ private:
       qint64 lastSeenRxSlot = -1; // Slot containing its latest eligible call
       int missedRxPeriods = 0;    // Completed RX periods since that call
       // END SDR ACQ - FASE 3A
+      // BEGIN SDR ACQ - FASE 4 - 29/12/2026
+      // Modification by I2TPY
+      bool manuallyQueued = false; // Protected from FIFO inactivity expiry
+      bool directReply = true;     // rawDecode is a real initial call to us
+      QString manualGrid;          // Last verified locator of a manual target
+      // END SDR ACQ - FASE 4
   };
 
   QQueue<AcqQueuedCall> m_acqCallQueue;
@@ -932,6 +950,11 @@ private:
   bool m_acqQueueSession = false;  // A CQ/QRZ has actually been transmitted
   QString m_acqQueueActiveCall;   // Partner actually transmitted to
   QString m_acqQueueSelectedCall; // Reserved before first directed TX
+  // BEGIN SDR ACQ - FASE 4 - 29/12/2026
+  // Modification by I2TPY
+  bool m_acqManualCalling = false; // New outgoing call, not a received reply
+  bool m_acqManualBusyPending = false; // Wait for safe PTT-down before handoff
+  // END SDR ACQ - FASE 4
   QString m_acqQueueMode;
   Frequency m_acqQueueDial = 0;
   QString m_acqQueueMyCall;
