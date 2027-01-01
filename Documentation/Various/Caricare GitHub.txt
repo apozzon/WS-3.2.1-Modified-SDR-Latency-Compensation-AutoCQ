@@ -42,7 +42,7 @@ git push origin main
 
 
 ================================================================================================
-COPIARE DOCUMNTAZIONE
+COPIARE DOCUMENTAZIONE
 Aggiornare file RAR
 
 cd /d C:\WSJTX\GitHub
@@ -56,8 +56,16 @@ git commit -m "Documentation"
 git push origin main
 
 
+================================================================================================
+COPIARE MANUALE ISTRUZIONI
 
 
+cd /d C:\WSJTX\GitHub
+git pull --ff-only origin main
+copy /Y "C:\WSJTX\Documentation\WSJT - SDR-AutoCQ - User Manual EN- IT v1.0.docx" "WSJT - SDR-AutoCQ - User Manual EN-IT.docx"
+git add "WSJT - SDR-AutoCQ - User Manual EN-IT.docx"
+git commit -m "Aggiornamento manuale utente v1.0"
+git push origin main
 
 
 
