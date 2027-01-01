@@ -534,6 +534,16 @@ private:
   qint64 acqPeriodMs() const;
   bool acqQueueContextValid();
   bool acqFifoControls();
+  // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+  // Modification by I2TPY
+  bool acqHaltBlocksAutoTx() const;
+  void acqLatchStop(const char * reason);
+  // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+  // Modification by I2TPY
+  void acqDisableContinuous(const char * reason);
+  void acqServiceDrain();
+  // END SDR ACQ - FASE 5
+  // END SDR ACQ - FASE 4F
   // BEGIN SDR ACQ - FASE 4D - 30/12/2026
   // Modification by I2TPY
   // Full duplex: separate TX-slot monitoring from RX QSO processing.
@@ -570,7 +580,13 @@ private:
   bool acqManualDecode(DecodedText const& message, QString& sender, QString& grid) const;
   void acqManualQueueAdd(DecodedText const& message);
   void acqManualQueueRemove(QString const& callsign, QDateTime const& addedAt);
-  void acqRefreshManualDecode(DecodedText const& message);
+  // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+  // Modification by I2TPY
+  int acqManualBusyKind(DecodedText const& message) const;
+  void acqKeepBusyMonitorAlive(DecodedText const& message);
+  void acqRefreshManualDecode(DecodedText const& message, bool selectedBusy = false);
+  void acqCommitManualReservation();
+  // END SDR ACQ - FASE 5B
   bool acqPrepareManualCall(DecodedText const& message, QString const& callsign,
                             QString const& grid, int audioHz, QString const& report);
   bool acqFinishManualBusy();
@@ -891,6 +907,14 @@ private:
  */
 
   bool m_autoCQContinuous = false;
+  // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+  // Modification by I2TPY
+  bool m_acqDraining = false; // Keep existing FIFO, accept no new entries or CQ.
+  // END SDR ACQ - FASE 5
+  // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+  // Modification by I2TPY
+  bool m_acqHaltLatched = false; // explicit stop until a new operator TX request
+  // END SDR ACQ - FASE 4F
 
   // Number of consecutive unanswered transmissions
   // in the current QSO exchange.
@@ -950,10 +974,16 @@ private:
       // END SDR ACQ - FASE 3A
       // BEGIN SDR ACQ - FASE 4 - 29/12/2026
       // Modification by I2TPY
-      bool manuallyQueued = false; // Protected from FIFO inactivity expiry
+      bool manuallyQueued = false; // Inactivity expiry exempt unless BUSY (Phase 5B).
       bool directReply = true;     // rawDecode is a real initial call to us
       QString manualGrid;          // Last verified locator of a manual target
       // END SDR ACQ - FASE 4
+      // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+      // Modification by I2TPY
+      bool busyDeferred = false;       // Wait for reliable evidence of availability.
+      qint64 busyClosingRxSlot = -1;   // 73/RR73: wait for next complete RX.
+      qint64 busyMonitorSeenSlot = -1; // Activity only; never used for replay.
+      // END SDR ACQ - FASE 5B
   };
 
   QQueue<AcqQueuedCall> m_acqCallQueue;

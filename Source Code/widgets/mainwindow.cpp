@@ -64,6 +64,10 @@
 #include <QTableWidget>
 #include <QVariant>
 // END SDR ACQ - FASE 4
+// BEGIN SDR ACQ - FASE 4F - 31/12/2026
+// Modification by I2TPY
+#include <QSignalBlocker>
+// END SDR ACQ - FASE 4F
 #include <QInputDialog>
 #include <QSound> // TCI
 #include <QtMath> // TCI
@@ -4322,6 +4326,11 @@ void MainWindow::on_autoButton_clicked (bool checked)
   m_specOp=m_config.special_op_id();
   ui->pbBandHopping->setChecked(false); // disable band hopping when Tx is enabled
   if (checked) {
+      // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+      // Modification by I2TPY
+      // A new explicit Enable TX action is allowed after Halt.
+      m_acqHaltLatched = false;
+      // END SDR ACQ - FASE 4F
       m_auto = checked;
       QTimer::singleShot (3000, [=] {pounce = false;});  // ensure to select only CQ messages
   } else {
@@ -4363,6 +4372,14 @@ void MainWindow::on_sbTxPercent_valueChanged (int n)
 
 void MainWindow::auto_tx_mode (bool state)
 {
+  // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+  // Modification by I2TPY
+  if (state && acqHaltBlocksAutoTx()) {
+    fprintf(stderr, "SDR ACQ HALT | BLOCK AUTO TX\n");
+    fflush(stderr);
+    return;
+  }
+  // END SDR ACQ - FASE 4F
   ui->autoButton->setChecked (state);
   on_autoButton_clicked (state);
 }
@@ -4441,6 +4458,10 @@ void MainWindow::keyPressEvent (QKeyEvent * e)
       break;
     case Qt::Key_F1:
       if(bAltF1F6) {
+        // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+        // Modification by I2TPY
+        m_acqHaltLatched = false; // deliberate keyboard TX request
+        // END SDR ACQ - FASE 4F
         auto_tx_mode(true);
         on_txb6_clicked();
         return;
@@ -4450,6 +4471,10 @@ void MainWindow::keyPressEvent (QKeyEvent * e)
       }
     case Qt::Key_F2:
       if(bAltF1F6) {
+        // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+        // Modification by I2TPY
+        m_acqHaltLatched = false; // deliberate keyboard TX request
+        // END SDR ACQ - FASE 4F
         auto_tx_mode(true);
         on_txb2_clicked();
         return;
@@ -4459,6 +4484,10 @@ void MainWindow::keyPressEvent (QKeyEvent * e)
       }
     case Qt::Key_F3:
       if(bAltF1F6) {
+        // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+        // Modification by I2TPY
+        m_acqHaltLatched = false; // deliberate keyboard TX request
+        // END SDR ACQ - FASE 4F
         auto_tx_mode(true);
         on_txb3_clicked();
         return;
@@ -4468,6 +4497,10 @@ void MainWindow::keyPressEvent (QKeyEvent * e)
       }
     case Qt::Key_F4:
       if(bAltF1F6) {
+        // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+        // Modification by I2TPY
+        m_acqHaltLatched = false; // deliberate keyboard TX request
+        // END SDR ACQ - FASE 4F
         auto_tx_mode(true);
         on_txb4_clicked();
         return;
@@ -4478,6 +4511,10 @@ void MainWindow::keyPressEvent (QKeyEvent * e)
       }
     case Qt::Key_F5:
       if(bAltF1F6) {
+        // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+        // Modification by I2TPY
+        m_acqHaltLatched = false; // deliberate keyboard TX request
+        // END SDR ACQ - FASE 4F
         auto_tx_mode(true);
         on_txb5_clicked();
         return;
@@ -7293,6 +7330,12 @@ void MainWindow::readFromStdout()                             //readFromStdout
               m_tBlankLine = line_read.left(6);
           }
           const bool ownEcho = acqDuplexOwnEcho(decodedtext0);
+          // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+          // Modification by I2TPY
+          // TX monitor may only keep an already deferred caller alive.
+          // It never releases one, changes its replay slot or starts a QSO.
+          if (!ownEcho) acqKeepBusyMonitorAlive(decodedtext0);
+          // END SDR ACQ - FASE 5B
           // Show actual RF RX data (S/N, DT, audio frequency), not synthetic
           // yellow TX lines. Monitoring bypasses display-only filters; mute
           // alerts and don't send these lines to automatic spotting/reply tools.
@@ -7520,10 +7563,15 @@ void MainWindow::readFromStdout()                             //readFromStdout
         }
 
         // Wait & Reply + FT4 NS (NCCC Sprints) reply to incoming RR73 messages
+        // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+        // Modification by I2TPY
+        // Halt is latched across late RX decodes; do not reselect the old DX.
+        // END SDR ACQ - FASE 4F
         // BEGIN SDR ACQ - FASE 1/2/2C - 26/12/2026
         // Modification by I2TPY
         // Observe callers and give FIFO priority over native selection.
-        if (!acqFifoControls() && (m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") && m_hisCall!=""
+        // SDR ACQ FASE 4F - 31/12/2026: respect latched Halt.
+        if (!acqHaltBlocksAutoTx() && !acqFifoControls() && (m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") && m_hisCall!=""
             && text.contains(" " + m_config.my_callsign() + " " + m_hisCall) && ui->cbAutoSeq->isChecked() && ((!text.contains("73 ")
             && m_config.Wait_features_enabled() && !ui->autoButton->isChecked())
             or ((m_mode=="FT4" or m_mode=="FT2") && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint()))) {
@@ -7544,7 +7592,8 @@ void MainWindow::readFromStdout()                             //readFromStdout
         // BEGIN SDR ACQ - FASE 1/2/2C - 26/12/2026
         // Modification by I2TPY
         // Observe callers and give FIFO priority over native selection.
-        if (!acqFifoControls() && wait_and_call && (m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") &&
+        // SDR ACQ FASE 4F - 31/12/2026: respect latched Halt.
+        if (!acqHaltBlocksAutoTx() && !acqFifoControls() && wait_and_call && (m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") &&
             m_specOp!=SpecOp::FOX && ui->cbAutoSeq->isChecked() && m_hisCall!="" && !no_wait_and_call &&
             (text.contains("CQ " + m_hisCall) or text.contains("CQ DX " + m_hisCall) or text.contains(m_hisCall + " RR73")
              or text.contains(m_hisCall + " RRR") or text.contains(m_hisCall + " 73"))
@@ -8714,7 +8763,7 @@ void MainWindow::auto_sequence (DecodedText const& message, unsigned start_toler
     // BEGIN SDR ACQ - FASE 4 - 29/12/2026
     // Modification by I2TPY
     // Native QRM avoidance normally clicks Halt Tx and clears the whole FIFO.
-    // For an outgoing manual target only, skip that target and resume AutoCQ.
+    // For an outgoing manual target, defer it and resume AutoCQ (Phase 5B).
     // Act on a fresh standard message addressed to somebody else (not CQ).
     if (m_acqManualBusyPending) return;
     if (m_acqManualCalling && m_auto && !m_tx_watchdog && !m_tx_inhibited &&
@@ -8725,6 +8774,12 @@ void MainWindow::auto_sequence (DecodedText const& message, unsigned start_toler
         destination.remove('<').remove('>');
         if (Radio::is_callsign(destination) &&
             Radio::base_callsign(destination) != Radio::base_callsign(m_config.my_callsign())) {
+            // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+            // Modification by I2TPY
+            // Capture the busy caller's latest reliable decode before releasing
+            // the reservation. A late PTT-down must not lose the entry.
+            acqRefreshManualDecode(message, true);
+            // END SDR ACQ - FASE 5B
             m_acqManualBusyPending = true;
             m_btxok = false; // use native stopTx/stopTx2 if already on-air
             acqFinishManualBusy(); // immediate only if PTT is already down
@@ -9266,6 +9321,11 @@ void MainWindow::guiUpdate()
   static char message[38];
   static char msgsent[38];
   double txDuration;
+  // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+  // Modification by I2TPY
+  // Service the drain before calculating TX parity and timing.
+  if (m_acqDraining) acqServiceDrain();
+  // END SDR ACQ - FASE 5
 
   if(m_TRperiod==0) m_TRperiod=60.0;
   txDuration=tx_duration(m_mode,m_TRperiod,m_nsps,m_bFast9);
@@ -9491,6 +9551,36 @@ void MainWindow::guiUpdate()
     if(m_ntx == 4) txMsg=ui->tx4->text();
     if(m_ntx == 5) txMsg=ui->tx5->currentText();
     if(m_ntx == 6) txMsg=ui->tx6->text();
+    // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+    // Modification by I2TPY
+    // The operator Halt latch also blocks a stale scheduler decision.
+    if (acqHaltBlocksAutoTx() && !m_tune) m_bTxTime = false;
+    if (m_autoCQContinuous && acqPeriodMs() > 0 && m_specOp == SpecOp::NONE &&
+        !m_tune && g_iptt == 0 && m_bTxTime && fTR < 0.75) {
+      acqQueueContextValid();
+      // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+      // Modification by I2TPY
+      if (!m_autoCQContinuous || !m_auto) m_bTxTime = false;
+      // END SDR ACQ - FASE 5
+      const QString acqMessage = txMsg.trimmed().toUpper();
+      if (!m_acqQueueSession && (m_ntx != 6 ||
+          (!acqMessage.startsWith("CQ ") && !acqMessage.startsWith("QRZ ")))) {
+        fprintf(stderr, "SDR ACQ START | BLOCK BEFORE FIRST CQ | TX=%d | Message=[%s]\n",
+                m_ntx, acqMessage.toLocal8Bit().constData());
+        fflush(stderr);
+        on_stopTxButton_clicked();
+        m_bTxTime = false;
+      }
+    }
+    // END SDR ACQ - FASE 4F
+    // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+    // Modification by I2TPY
+    // A drain never starts another CQ/QRZ, even if a handoff is delayed.
+    if (m_acqDraining && g_iptt == 0 && !m_tune &&
+        (m_ntx == 6 || txMsg.trimmed().toUpper().startsWith("CQ ") ||
+         txMsg.trimmed().toUpper().startsWith("QRZ ")))
+      m_bTxTime = false;
+    // END SDR ACQ - FASE 5
     int msgLength=txMsg.trimmed().length();
     if(msgLength==0 and !m_tune and m_mode!="JTTY") on_stopTxButton_clicked();
 
@@ -9932,6 +10022,16 @@ void MainWindow::guiUpdate()
     // sequencer starts a directed transmission, not on RX selection.
     acqObserveTx();
     // END SDR ACQ - FASE 1/2B/2C
+    // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+    // Modification by I2TPY
+    // The FIFO safety check can now halt PTT synchronously. Do not mark
+    // that rejected TX as transmitting or write a false TX log entry.
+    if (g_iptt == 0) {
+      m_iptt0 = g_iptt;
+      m_btxok0 = m_btxok;
+      return;
+    }
+    // END SDR ACQ - FASE 4F
     auto const& current_message = QString::fromLatin1 (msgsent);
     if(m_config.watchdog () && m_mode!="WSPR" && m_mode!="FST4W"
        && current_message != m_msgSent0) {
@@ -10592,6 +10692,10 @@ void MainWindow::useNextCall()
 
 void MainWindow::startTx2()
 {
+  // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+  // Modification by I2TPY
+  if (acqHaltBlocksAutoTx() && !m_tune) return;
+  // END SDR ACQ - FASE 4F
   if (m_mode == "JTTY" && !m_tune
       && (!m_jttyTxActive || jttyTxCommittedSamples () <= 0)) {
     return;
@@ -10753,14 +10857,33 @@ void MainWindow::stopTx2()
           // BEGIN SDR ACQ - FASE 2/2B/2C - 26/12/2026
           // Modification by I2TPY
           // Restart from FIFO or CQ; wait for the final permitted reply.
+          // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+          // Modification by I2TPY
+          // Safety: if native completion bypassed the ordinary progress hook,
+          // commit the retained manual reservation rather than calling it twice.
+          if (m_acqManualCalling) acqCommitManualReservation();
+          // END SDR ACQ - FASE 5B
           acqReleasePartner();
-          auto_tx_mode(true);
-          const bool queued = acqSelectNext();
-          fprintf(stderr,
-                  "SDR ACQ NORMAL RESTART %s | Auto TX enabled\n",
-                  queued ? "FIFO" : "CQ");
-          fflush(stderr);
+          // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+          // Modification by I2TPY
+          if (m_acqDraining && m_acqCallQueue.isEmpty())
+              acqDisableContinuous("Drain completed");
+          else {
+              auto_tx_mode(true);
+              const bool queued = acqSelectNext();
+              fprintf(stderr, "SDR ACQ NORMAL RESTART %s | Auto TX enabled\n",
+                      queued ? "FIFO" : (m_acqDraining ? "DRAIN WAIT" : "CQ"));
+              fflush(stderr);
+          }
+          // END SDR ACQ - FASE 5
       }
+      // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+      // Modification by I2TPY
+      else if (m_acqDraining) {
+          // A failed native completion handoff must not leave the drain stuck.
+          acqDisableContinuous("Drain: completion handoff unavailable");
+      }
+      // END SDR ACQ - FASE 5
       m_acqUnansweredCount = 0;
       m_acqLastTxMessage.clear();
       acqClearRetryWait();
@@ -10797,15 +10920,19 @@ void MainWindow::stopTx2()
   // END SDR ACQ - FASE 2/2B/2C
   if (!acqMessage.isEmpty() && !acqIsCQ && !acqIsTune)
   {
-      if (acqMessage == m_acqLastTxMessage)
-      {
+      // BEGIN SDR ACQ - FASE 4E - 31/12/2026
+      // Modification by I2TPY
+      // A manually inserted caller is exempt from waiting-list expiry only.
+      // Count all initial directed TX attempts for its existing reservation,
+      // even if native Tx1/Tx2 text or report is regenerated without progress.
+      const bool acqManualInitial = m_acqManualCalling && m_acqQueueSession &&
+          !m_acqQueueSelectedCall.isEmpty();
+      if (acqManualInitial || acqMessage == m_acqLastTxMessage)
           ++m_acqUnansweredCount;
-      }
       else
-      {
-          m_acqLastTxMessage = acqMessage;
           m_acqUnansweredCount = 1;
-      }
+      m_acqLastTxMessage = acqMessage;
+      // END SDR ACQ - FASE 4E
 
       const int acqLimit = m_config.autoCQMaxAttempts();
 
@@ -10816,6 +10943,16 @@ void MainWindow::stopTx2()
               acqLimit);
 
       fflush(stderr);
+      // BEGIN SDR ACQ - FASE 4E - 31/12/2026
+      // Modification by I2TPY
+      if (acqManualInitial)
+      {
+          fprintf(stderr, "SDR ACQ MANUAL RETRY | Call=%s | Count=%d | Limit=%d | TX=%d\n",
+                  m_acqQueueSelectedCall.toLocal8Bit().constData(),
+                  m_acqUnansweredCount, acqLimit, m_ntx);
+          fflush(stderr);
+      }
+      // END SDR ACQ - FASE 4E
       // BEGIN SDR ACQ - FASE 2/2B/2C - 26/12/2026
       // Modification by I2TPY
       // Restart from FIFO or CQ; wait for the final permitted reply.
@@ -11180,6 +11317,10 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
     // The Phase 2 manual override was removed: active normal AutoCQ is
     // protected by the entry guard above. Native S&P never disables AutoCQ.
     // END SDR ACQ - FASE 4B
+    // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+    // Modification by I2TPY
+    m_acqHaltLatched = false; // explicit native S&P selection
+    // END SDR ACQ - FASE 4F
     m_muted = true;  // Don't play alert sounds again
     m_bDoubleClicked = true;
     m_hisCall0 = m_hisCall;
@@ -11720,6 +11861,11 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
         ui->txrb2->setChecked(true);
         if (m_bDoubleClickAfterCQnnn and m_transmitting) {
           on_stopTxButton_clicked();
+          // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+          // Modification by I2TPY
+          // Deliberate native handoff, not a delayed retry after operator Halt.
+          m_acqHaltLatched = false;
+          // END SDR ACQ - FASE 4F
           TxAgainTimer.start(1500);
         }
         m_bDoubleClickAfterCQnnn=false;
@@ -11809,8 +11955,11 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
       // BEGIN SDR ACQ - FASE 4 - 29/12/2026
       // Modification by I2TPY
       // From this point it is a normal QSO, no longer an outgoing first call.
+      // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+      // Modification by I2TPY
       if (m_acqManualCalling && hiscall.trimmed().toUpper() == m_acqQueueSelectedCall)
-          m_acqManualCalling = false;
+          acqCommitManualReservation();
+      // END SDR ACQ - FASE 5B
       // END SDR ACQ - FASE 4
       // BEGIN SDR ACQ - FASE 2/2B/2C - 26/12/2026
       // Modification by I2TPY
@@ -12683,6 +12832,10 @@ void MainWindow::on_DX_Call_Button_clicked (bool checked)
   if((m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="MSK144") &&
      (m_specOp==SpecOp::NONE or m_specOp==SpecOp::HOUND) && ui->cbAutoSeq->isChecked() && checked
      && (m_hisCall!="" or (m_mode=="FT8" && m_specOp==SpecOp::HOUND))) {
+      // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+      // Modification by I2TPY
+      m_acqHaltLatched = false; // explicitly armed Wait & Call
+      // END SDR ACQ - FASE 4F
       wait_and_call = true;       // toggle Wait & Call on when allowed
   } else {
       wait_and_call = false;      // toggle Wait & Call off in any other case
@@ -15288,13 +15441,15 @@ void MainWindow::on_stopTxButton_clicked()                    // Stop Tx
      * ================================================================
      *
      * Disable Auto CQ when the operator presses Halt Tx.
-     * Unchecking the button invokes its toggled() handler,
-     * resetting the Auto CQ state and retry counter.
+     * Phase 5: bypass the operator drain action and stop immediately.
      *
      * This prevents automatic CQ operation from remaining enabled
      * after a manual transmission stop.
      */
-    ui->pbAutoCQContinuous->setChecked(false);
+    // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+    // Modification by I2TPY
+    acqDisableContinuous("Halt Tx");
+    // END SDR ACQ - FASE 5
 
   ui->pbBandHopping->setChecked(false); // disable band hopping
 
@@ -15323,6 +15478,10 @@ void MainWindow::on_stopTxButton_clicked()                    // Stop Tx
   filtered = false;
   ignored = false;
   m_muted = false;
+  // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+  // Modification by I2TPY
+  acqLatchStop("Halt Tx");
+  // END SDR ACQ - FASE 4F
   check_button_color();
 }
 
@@ -16384,6 +16543,10 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
       if (acqFifoControls())
         return; // the operator can disable Auto CQ to use UDP Reply
       // END SDR ACQ - FASE 2
+      // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+      // Modification by I2TPY
+      m_acqHaltLatched = false; // explicit UDP reply request
+      // END SDR ACQ - FASE 4F
       if ((text.contains (QRegularExpression {R"(^(CQ |CQDX |QRZ ))"}))
           || text.contains("73 ") || (ui->cbHoldTxFreq->isChecked ())) {
         // a message we are willing to accept and auto reply to
@@ -17193,10 +17356,17 @@ void MainWindow::tx_watchdog (bool triggered)
        * The operator must explicitly enable Auto CQ again.
        * ================================================================
        */
-      ui->pbAutoCQContinuous->setChecked(false);
+      // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+      // Modification by I2TPY
+      acqDisableContinuous("Watchdog");
+      // END SDR ACQ - FASE 5
 
       if (m_tune) stop_tuning ();
       if (m_auto) auto_tx_mode (false);
+      // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+      // Modification by I2TPY
+      acqLatchStop("Watchdog");
+      // END SDR ACQ - FASE 4F
       // Highlight watchdog label red when watchdog stops TXing, and keep the value
       if (m_config.watchdog () && m_mode!="WSPR" && m_mode!="FST4W") {
         watchdog_label.setStyleSheet ("QLabel{color: #ffffff; background-color: #ff0000}");
@@ -18494,6 +18664,10 @@ void MainWindow::on_pbBestSP_clicked()
     return;
   // END SDR ACQ - FASE 2C
   m_bBestSPArmed = !m_bBestSPArmed;
+  // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+  // Modification by I2TPY
+  if (m_bBestSPArmed) m_acqHaltLatched = false; // explicit Best S&P
+  // END SDR ACQ - FASE 4F
   if(m_bBestSPArmed and !m_transmitting) ui->pbBestSP->setStyleSheet ("QPushButton{color:red}");
   if(!m_bBestSPArmed) ui->pbBestSP->setStyleSheet ("");
   if(m_bBestSPArmed) m_dateTimeBestSP=QDateTime::currentDateTimeUtc();
@@ -20669,9 +20843,17 @@ void MainWindow::acqRefreshQueueDisplay()
     const auto isWaiting = [&](AcqQueuedCall const& entry) {
         return currentSession && entry.callsign != selected && entry.callsign != active;
     };
+    // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+    // Modification by I2TPY
     int waiting = 0;
-    for (auto const& entry : m_acqCallQueue)
-        if (isWaiting(entry)) ++waiting;
+    int busyWaiting = 0;
+    for (auto const& entry : m_acqCallQueue) {
+        if (isWaiting(entry)) {
+            ++waiting;
+            if (entry.busyDeferred) ++busyWaiting;
+        }
+    }
+    // END SDR ACQ - FASE 5B
 
     auto * table = ui->acqQueueTable;
     if (table->rowCount() != waiting) table->setRowCount(waiting);
@@ -20693,14 +20875,24 @@ void MainWindow::acqRefreshQueueDisplay()
         if (!isWaiting(entry)) continue;
         // BEGIN SDR ACQ - FASE 4 - 29/12/2026
         // Modification by I2TPY
-        setCell(row, 0, entry.manuallyQueued ? entry.callsign + " (M)" : entry.callsign);
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
+        QString label = entry.manuallyQueued ? entry.callsign + " (M)" : entry.callsign;
+        if (entry.busyDeferred) label = label + " (BUSY)";
+        setCell(row, 0, label);
+        // END SDR ACQ - FASE 5B
         auto * callItem = table->item(row, 0);
         // Item data must be refreshed even if the visible text is unchanged.
         callItem->setData(Qt::UserRole, entry.callsign);
         callItem->setData(Qt::UserRole + 1, entry.receivedAt);
-        callItem->setToolTip(entry.manuallyQueued
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
+        callItem->setToolTip(entry.busyDeferred
+            ? tr("Busy in another QSO. Waiting for availability; FIFO inactivity timeout applies if no longer heard. Right-click to remove.")
+            : entry.manuallyQueued
             ? tr("Manually queued (no inactivity timeout). Right-click to remove.")
             : tr("Automatically queued. Right-click to remove."));
+        // END SDR ACQ - FASE 5B
         // END SDR ACQ - FASE 4
         setCell(row, 1, entry.report);
         // Waiting age is measured from the first call, not the latest repeat.
@@ -20732,8 +20924,20 @@ void MainWindow::acqRefreshQueueDisplay()
         progress << (m_diskData ? tr("File playback - no live FIFO")
                       : !currentSession ? tr("Waiting for first CQ")
                       : waiting > 0 ? tr("Waiting for next caller")
+                      // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+                      // Modification by I2TPY
+                      : m_acqDraining ? tr("Finishing queue")
+                      // END SDR ACQ - FASE 5
                                     : tr("CQ - waiting for replies"));
     }
+    // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+    // Modification by I2TPY
+    if (m_acqDraining) progress << tr("Draining FIFO - no new calls");
+    // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+    // Modification by I2TPY
+    if (busyWaiting > 0) progress << tr("Busy - waiting for availability: %1").arg(busyWaiting);
+    // END SDR ACQ - FASE 5B
+    // END SDR ACQ - FASE 5
     if (m_tune)                         progress << tr("Tune active");
     else if (m_tx_watchdog)              progress << tr("TX watchdog");
     else if (m_tx_inhibited)             progress << tr("TX inhibited");
@@ -20821,6 +21025,13 @@ bool MainWindow::acqQueueContextValid()
 
     if (!valid)
     {
+        // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+        // Modification by I2TPY
+        if (m_acqDraining) {
+            acqDisableContinuous("Drain: operating context changed");
+            return false;
+        }
+        // END SDR ACQ - FASE 5
         if (m_acqQueueSession)
             acqResetQueueObservation("Operating context changed");
         return false;
@@ -20831,8 +21042,16 @@ bool MainWindow::acqQueueContextValid()
     if (m_acqQueueSession &&
         (m_acqQueueMode != m_mode ||
          m_acqQueueDial != m_freqNominal ||
-         m_acqQueueMyCall != m_config.my_callsign()))
+         m_acqQueueMyCall != m_config.my_callsign())) {
+        // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+        // Modification by I2TPY
+        if (m_acqDraining) {
+            acqDisableContinuous("Drain: mode, dial frequency or callsign changed");
+            return false;
+        }
+        // END SDR ACQ - FASE 5
         acqResetQueueObservation("Mode, dial frequency or callsign changed");
+    }
 
     return !m_tune;
 }
@@ -20974,15 +21193,22 @@ bool MainWindow::acqHoldRetryTx()
     // BEGIN SDR ACQ - FASE 4C - 30/12/2026
     // Modification by I2TPY
     // A stale RX deadline must never inhibit normal non-AutoCQ TX.
+    // BEGIN SDR ACQ - FASE 4E - 31/12/2026
+    // Modification by I2TPY
+    // A regenerated first manual call is still the same unanswered attempt
+    // series. Only valid partner progress or cancellation ends that series.
+    const bool acqManualInitial = m_acqManualCalling && m_acqQueueSession &&
+        !m_acqQueueSelectedCall.isEmpty();
     if (!m_autoCQContinuous || !m_auto || m_tx_watchdog || !acqFifoControls() ||
         m_acqLastTxMessage.isEmpty() ||
-        m_currentMessage.trimmed() != m_acqLastTxMessage ||
-        m_ntx != m_acqRetryTx ||
+        (!acqManualInitial && (m_currentMessage.trimmed() != m_acqLastTxMessage ||
+                               m_ntx != m_acqRetryTx)) ||
         m_acqUnansweredCount < m_config.autoCQMaxAttempts())
     {
         acqClearRetryWait();
         return false;
     }
+    // END SDR ACQ - FASE 4E
     // END SDR ACQ - FASE 4C
 
     // If the expected RX slot's final decoder stage has finished, the
@@ -21007,11 +21233,16 @@ void MainWindow::acqAbortUnanswered(QString const& expectedMessage)
     // Modification by I2TPY
     // Re-check AutoCQ at execution time: this may be a queued callback
     // from a previous TX. Never abort a normal QSO.
+    // BEGIN SDR ACQ - FASE 4E - 31/12/2026
+    // Modification by I2TPY
+    const bool acqManualInitial = m_acqManualCalling && m_acqQueueSession &&
+        !m_acqQueueSelectedCall.isEmpty();
     if (!m_autoCQContinuous || !m_auto || m_tx_watchdog ||
-        m_currentMessage.trimmed() != expectedMessage ||
+        (!acqManualInitial && m_currentMessage.trimmed() != expectedMessage) ||
         m_acqLastTxMessage != expectedMessage ||
         m_acqUnansweredCount < m_config.autoCQMaxAttempts())
         return;
+    // END SDR ACQ - FASE 4E
     // END SDR ACQ - FASE 4C
 
     // BEGIN SDR ACQ - FASE 2C-DIAG - 27/12/2026
@@ -21039,6 +21270,28 @@ void MainWindow::acqAbortUnanswered(QString const& expectedMessage)
     fflush(stderr);
 
     const bool acqRestartRequested = m_autoCQContinuous;
+    // BEGIN SDR ACQ - FASE 4E - 31/12/2026
+    // Modification by I2TPY
+    // Usually acqObserveTx already dequeued this call. In case the
+    // reserved entry survived (e.g. a two-call/hashed initial message),
+    // remove only the exhausted reservation, never the remaining FIFO.
+    // In particular a manually pinned entry must not be selected forever.
+    const QString acqExhaustedCall = !m_acqQueueSelectedCall.isEmpty()
+        ? m_acqQueueSelectedCall : m_acqQueueActiveCall;
+    if (m_acqQueueSession && !acqExhaustedCall.isEmpty())
+    {
+        for (int i = 0; i < m_acqCallQueue.size(); ++i)
+        {
+            if (m_acqCallQueue.at(i).callsign != acqExhaustedCall)
+                continue;
+            m_acqCallQueue.removeAt(i);
+            acqLogQueue("RETRY REMOVE", acqExhaustedCall);
+            break;
+        }
+    }
+    if (acqManualInitial)
+        acqLogQueue("MANUAL RETRY LIMIT", acqExhaustedCall);
+    // END SDR ACQ - FASE 4E
     abortQSO();
     acqReleasePartner();
     m_acqStartedFromCQ = false;
@@ -21055,11 +21308,18 @@ void MainWindow::acqAbortUnanswered(QString const& expectedMessage)
     if (acqRestartRequested && m_autoCQContinuous && !m_tx_watchdog &&
         m_ntx == 6 && !m_auto)
     {
-        auto_tx_mode(true);
-        const bool queued = acqSelectNext();
-        fprintf(stderr, "SDR ACQ RESTART %s | Auto TX enabled\n",
-                queued ? "FIFO" : "CQ");
-        fflush(stderr);
+        // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+        // Modification by I2TPY
+        if (m_acqDraining && m_acqCallQueue.isEmpty())
+            acqDisableContinuous("Drain completed");
+        else {
+            auto_tx_mode(true);
+            const bool queued = acqSelectNext();
+            fprintf(stderr, "SDR ACQ RESTART %s | Auto TX enabled\n",
+                    queued ? "FIFO" : (m_acqDraining ? "DRAIN WAIT" : "CQ"));
+            fflush(stderr);
+        }
+        // END SDR ACQ - FASE 5
     }
 }
 
@@ -21139,7 +21399,12 @@ void MainWindow::acqFinishQueueRx()
         // BEGIN SDR ACQ - FASE 4 - 29/12/2026
         // Modification by I2TPY
         // Operator-pinned calls remain until selection, removal or session reset.
-        if (entry.manuallyQueued) {
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
+        // A deferred BUSY pin is the exception: if it disappears completely,
+        // use the configured FIFO inactivity timeout (0 = unlimited).
+        // END SDR ACQ - FASE 5B
+        if (entry.manuallyQueued && !entry.busyDeferred) {
             ++i;
             continue;
         }
@@ -21149,6 +21414,33 @@ void MainWindow::acqFinishQueueRx()
             ++i;
             continue;
         }
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
+        // 73/RR73 can still be followed by the other station's final message.
+        // Wait for the next eligible completed RX before making this caller
+        // selectable. A newer busy exchange cancels this closing grace.
+        if (entry.busyDeferred && entry.busyClosingRxSlot >= 0 &&
+            rxSlot > entry.busyClosingRxSlot) {
+            entry.busyDeferred = false;
+            entry.busyClosingRxSlot = -1;
+            entry.busyMonitorSeenSlot = -1;
+            entry.missedRxPeriods = 0;
+            acqLogQueue("BUSY READY", entry.callsign);
+            ++i;
+            continue;
+        }
+        // END SDR ACQ - FASE 5B
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
+        // Hearing a BUSY caller in the immediately preceding TX monitor
+        // slot is evidence of activity only, not a received QSO reply.
+        if (entry.busyDeferred && entry.busyMonitorSeenSlot >= 0 &&
+            entry.busyMonitorSeenSlot >= rxSlot - 1) {
+            entry.missedRxPeriods = 0;
+            ++i;
+            continue;
+        }
+        // END SDR ACQ - FASE 5B
         if (entry.lastSeenRxSlot < 0) {
             // No valid slot was recorded for this entry. Do not penalize it
             // on the first verifiable RX completion.
@@ -21242,10 +21534,90 @@ bool MainWindow::acqManualDecode(DecodedText const& message, QString& sender, QS
     return true;
 }
 
+// BEGIN SDR ACQ - FASE 5B - 31/12/2026
+// Modification by I2TPY
+// Only explicit CQ/QRZ or an actual initial call to us releases a BUSY hold.
+// A directed third-party 73/RR73 is closing evidence, not an instant release.
+int MainWindow::acqManualBusyKind(DecodedText const& message) const
+{
+    const auto parts = message.clean_string().toUpper().split(' ', SkipEmptyParts);
+    if (parts.size() < 7) return -1; // unknown
+    QString to = parts.at(5);
+    to.remove('<').remove('>');
+    if (to == "CQ" || to == "QRZ") return 0; // available
+    if (!Radio::is_callsign(to) || parts.size() < 8) return -1;
+    const QString exchange = parts.at(7);
+    if (Radio::base_callsign(to) == Radio::base_callsign(m_config.my_callsign())) {
+        static const QRegularExpression initial("^(?:[A-R]{2}[0-9]{2}|[+-][0-9]{2})$");
+        return exchange != "RR73" && initial.match(exchange).hasMatch() ? 0 : -1;
+    }
+    if (exchange == "73" || exchange == "RR73") return 2; // closing
+    return 1; // busy with somebody else
+}
+
+// Keep-alive ONLY in a verified, actual TX monitor slot. The replay data and
+// parity remain those of the eligible RX path; monitor data cannot make a
+// deferred station selectable or become an automatic reply.
+void MainWindow::acqKeepBusyMonitorAlive(DecodedText const& message)
+{
+    if (!acqDuplexActive() || !acqManualQueueContext() || !m_decoderBusy ||
+        dec_data.params.nagain != 0 || dec_data.params.newdat != 1 ||
+        !m_dateTimeSeqStart.isValid() ||
+        message.mid(0,6) != m_dateTimeSeqStart.toString("hhmmss") ||
+        acqDuplexOwnEcho(message))
+        return;
+    const auto slot = acqObservedRxSlot();
+    if (slot < 0 || slot < m_acqLastFinalRxSlot ||
+        !m_acqDuplexTxSlots.contains(slot)) return;
+    QString call, grid;
+    if (!acqManualDecode(message, call, grid)) return;
+    for (auto & entry : m_acqCallQueue) {
+        if (!entry.busyDeferred || entry.callsign != call ||
+            entry.callsign == m_acqQueueSelectedCall ||
+            entry.callsign == m_acqQueueActiveCall ||
+            slot < entry.lastSeenRxSlot || slot < entry.busyMonitorSeenSlot)
+            continue;
+        entry.busyMonitorSeenSlot = slot;
+        entry.missedRxPeriods = 0;
+        // A more recent third-party exchange can conservatively cancel an
+        // old closing grace; even a monitor CQ/73 cannot release the hold.
+        if (acqManualBusyKind(message) == 1) entry.busyClosingRxSlot = -1;
+        return;
+    }
+}
+
+// A manually initiated QSO owns its original FIFO entry until real progress.
+// On reaching normal QSO sequencing, remove just this reservation as before.
+void MainWindow::acqCommitManualReservation()
+{
+    for (int i = 0; i < m_acqCallQueue.size(); ++i) {
+        if (m_acqCallQueue.at(i).callsign != m_acqQueueSelectedCall) continue;
+        m_acqCallQueue.removeAt(i);
+        acqLogQueue("MANUAL ACCEPTED", m_acqQueueSelectedCall);
+        break;
+    }
+    m_acqManualCalling = false;
+}
+// END SDR ACQ - FASE 5B
+
 void MainWindow::acqManualQueueAdd(DecodedText const& message)
 {
+    // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+    // Modification by I2TPY
+    if (m_acqDraining) {
+        acqLogQueue("DRAIN MANUAL IGNORED", QString{});
+        statusBar()->showMessage(tr("AutoCQ FIFO is draining: no new calls."), 4000);
+        return;
+    }
+    // END SDR ACQ - FASE 5
     if (!acqManualQueueContext() || (!m_auto && !m_acqQsoCompleted) ||
         m_tx_watchdog || m_tx_inhibited) {
+        // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+        // Modification by I2TPY
+        fprintf(stderr, "SDR ACQ CLICK | REJECT | Session=%d | Auto=%d | TX=%d\n",
+                int(m_acqQueueSession), int(m_auto), m_ntx);
+        fflush(stderr);
+        // END SDR ACQ - FASE 4F
         statusBar()->showMessage(tr("AutoCQ FIFO: wait for an active CQ session."), 4000);
         return;
     }
@@ -21290,8 +21662,21 @@ void MainWindow::acqManualQueueAdd(DecodedText const& message)
     // The click time is not a new decoder RX slot. Only live data may
     // subsequently mark it as a fresh initial call addressed to us.
     entry.lastSeenRxSlot = -1;
+    // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+    // Modification by I2TPY
+    const int kind = acqManualBusyKind(message);
+    entry.busyDeferred = kind == 1 || kind == 2;
+    if (kind == 2) {
+        const auto slot = acqObservedRxSlot();
+        entry.busyClosingRxSlot = slot >= 0 ? slot : 0;
+    }
+    // END SDR ACQ - FASE 5B
     m_acqCallQueue.enqueue(entry);
     acqLogQueue("MANUAL ADD", call);
+    // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+    // Modification by I2TPY
+    if (entry.busyDeferred) acqLogQueue("BUSY DEFER", call);
+    // END SDR ACQ - FASE 5B
     statusBar()->showMessage(tr("%1 added to AutoCQ FIFO (M).").arg(call), 4000);
     acqRefreshQueueDisplay();
 }
@@ -21315,7 +21700,7 @@ void MainWindow::acqManualQueueRemove(QString const& callsign, QDateTime const& 
 
 // Existing auto caller observation still owns the direct-reply path.
 // Only refresh manual waiting entries from other current, reliable RX lines.
-void MainWindow::acqRefreshManualDecode(DecodedText const& message)
+void MainWindow::acqRefreshManualDecode(DecodedText const& message, bool selectedBusy)
 {
     if (m_acqCallQueue.isEmpty() ||
         dec_data.params.nagain != 0 || dec_data.params.newdat != 1)
@@ -21325,16 +21710,26 @@ void MainWindow::acqRefreshManualDecode(DecodedText const& message)
     QString call, grid;
     bool parsed = false;
     for (auto & entry : m_acqCallQueue) {
-        if (!entry.manuallyQueued || entry.callsign == m_acqQueueSelectedCall ||
-            entry.callsign == m_acqQueueActiveCall) continue;
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
+        if (!entry.manuallyQueued) continue;
+        if (selectedBusy) {
+            if (entry.callsign != m_acqQueueSelectedCall || !m_acqManualCalling) continue;
+        } else if (entry.callsign == m_acqQueueSelectedCall ||
+                   entry.callsign == m_acqQueueActiveCall) continue;
+        // END SDR ACQ - FASE 5B
         if (!parsed) {
             if (!acqManualDecode(message, call, grid)) return;
             parsed = true;
         }
         if (entry.callsign != call) continue;
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
         if (rxSlot < entry.lastSeenRxSlot ||
+            (entry.busyDeferred && rxSlot < entry.busyMonitorSeenSlot) ||
             (rxSlot == entry.lastSeenRxSlot && entry.directReply))
             return; // preserve an actual direct reply in the same slot
+        // END SDR ACQ - FASE 5B
         if (!grid.isEmpty()) entry.manualGrid = grid;
         entry.rawDecode = message.string();
         entry.report = QString::number(message.snr());
@@ -21342,6 +21737,22 @@ void MainWindow::acqRefreshManualDecode(DecodedText const& message)
         entry.lastSeen = QDateTime::currentDateTimeUtc();
         entry.lastSeenRxSlot = rxSlot;
         entry.directReply = false; // auto observation below can confirm a real reply
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
+        entry.missedRxPeriods = 0;
+        const int kind = acqManualBusyKind(message);
+        const bool wasBusy = entry.busyDeferred;
+        if (kind == 1 || kind == 2) {
+            entry.busyDeferred = true;
+            entry.busyClosingRxSlot = kind == 2 ? rxSlot : -1;
+            if (!wasBusy) acqLogQueue("BUSY DEFER", entry.callsign);
+        } else if (kind == 0) {
+            entry.busyDeferred = false;
+            entry.busyClosingRxSlot = -1;
+            entry.busyMonitorSeenSlot = -1;
+            if (wasBusy) acqLogQueue("BUSY READY", entry.callsign);
+        }
+        // END SDR ACQ - FASE 5B
         return;
     }
 }
@@ -21423,13 +21834,25 @@ bool MainWindow::acqFinishManualBusy()
         return false;
     }
     const QString call = m_acqQueueSelectedCall;
+    // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+    // Modification by I2TPY
+    bool retained = false;
     for (int i = 0; i < m_acqCallQueue.size(); ++i) {
-        if (m_acqCallQueue.at(i).callsign == call) {
-            m_acqCallQueue.removeAt(i); // reserved but not transmitted yet
-            break;
+        auto & entry = m_acqCallQueue[i];
+        if (entry.callsign != call) continue;
+        // Already on-air or only reserved: the original FIFO entry stays put.
+        // If the busy decode could not be refreshed, wait for reliable evidence.
+        if (!entry.busyDeferred) {
+            entry.busyDeferred = true;
+            entry.busyClosingRxSlot = -1;
+            entry.missedRxPeriods = 0;
         }
+        entry.directReply = false;
+        retained = true;
+        break;
     }
-    acqLogQueue("MANUAL BUSY", call);
+    acqLogQueue(retained ? "MANUAL BUSY DEFER" : "MANUAL BUSY NO RESERVATION", call);
+    // END SDR ACQ - FASE 5B
     abortQSO();
     acqReleasePartner();
     m_acqStartedFromCQ = false;
@@ -21437,8 +21860,21 @@ bool MainWindow::acqFinishManualBusy()
     m_acqUnansweredCount = 0;
     m_acqLastTxMessage.clear();
     acqClearRetryWait();
-    if (acqManualQueueContext() && !m_tx_watchdog && !m_tx_inhibited)
-        auto_tx_mode(true); // ordinary CQ resumes; FIFO selects on the safe path
+    if (acqManualQueueContext() && !m_tx_watchdog && !m_tx_inhibited) {
+        // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+        // Modification by I2TPY
+        if (m_acqDraining && m_acqCallQueue.isEmpty())
+            acqDisableContinuous("Drain completed");
+        else {
+            auto_tx_mode(true); // FIFO selects on the safe path
+            // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+            // Modification by I2TPY
+            // A BUSY head must not block other ready callers.
+            acqSelectNext();
+            // END SDR ACQ - FASE 5B
+        }
+        // END SDR ACQ - FASE 5
+    }
     return true;
 }
 
@@ -21466,9 +21902,18 @@ bool MainWindow::acqSelectNext()
     // RX periods, not here by elapsed wall time. Selected/active callers
     // remain governed by the unchanged per-message QSO retry limit.
     // END SDR ACQ - FASE 3A
-    while (!m_acqCallQueue.isEmpty())
+    // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+    // Modification by I2TPY
+    // Scan without rotating the queue. Busy entries preserve their original
+    // positions; a later ready entry may be selected without removing them.
+    for (int queueIndex = 0; queueIndex < m_acqCallQueue.size(); )
     {
-        const auto entry = m_acqCallQueue.head();
+        const auto entry = m_acqCallQueue.at(queueIndex);
+        if (entry.busyDeferred) {
+            ++queueIndex;
+            continue;
+        }
+    // END SDR ACQ - FASE 5B
         // BEGIN SDR ACQ - FASE 4 - 29/12/2026
         // Modification by I2TPY
         if (entry.manuallyQueued && ptt0Timer.isActive())
@@ -21507,7 +21952,11 @@ bool MainWindow::acqSelectNext()
                                                        entry.manualGrid, entry.audioHz, entry.report);
             const bool sameReservation = m_auto && !m_tx_watchdog && acqFifoControls() &&
                 m_acqQueueSession && m_acqQueueSelectedCall == entry.callsign &&
-                !m_acqCallQueue.isEmpty() && m_acqCallQueue.head().callsign == entry.callsign;
+                // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+                // Modification by I2TPY
+                queueIndex < m_acqCallQueue.size() &&
+                m_acqCallQueue.at(queueIndex).callsign == entry.callsign;
+                // END SDR ACQ - FASE 5B
             if (!sameReservation) {
                 acqLogQueue("MANUAL SELECT CANCEL", entry.callsign);
                 return false;
@@ -21519,7 +21968,10 @@ bool MainWindow::acqSelectNext()
             }
             // Invalid/frozen parity, frequency or generated call: never transmit
             // an unchecked Tx1/Tx2. Drop just this reservation and resume FIFO.
-            m_acqCallQueue.dequeue();
+            // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+            // Modification by I2TPY
+            m_acqCallQueue.removeAt(queueIndex);
+            // END SDR ACQ - FASE 5B
             acqLogQueue("MANUAL REJECT", entry.callsign);
             acqReleasePartner();
             m_acqStartedFromCQ = false;
@@ -21575,7 +22027,11 @@ bool MainWindow::acqSelectNext()
         // If the reservation was cancelled, never dequeue a different caller or restart TX.
         if (!m_auto || m_tx_watchdog || !acqFifoControls() ||
             !m_acqQueueSession || m_acqQueueSelectedCall != entry.callsign ||
-            m_acqCallQueue.isEmpty() || m_acqCallQueue.head().callsign != entry.callsign)
+            // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+            // Modification by I2TPY
+            queueIndex >= m_acqCallQueue.size() ||
+            m_acqCallQueue.at(queueIndex).callsign != entry.callsign)
+            // END SDR ACQ - FASE 5B
         {
             acqLogQueue("SELECT CANCEL", entry.callsign);
             return false;
@@ -21593,7 +22049,10 @@ bool MainWindow::acqSelectNext()
 
         // Rejected by the native sequencer. Return to CQ without letting
         // a rejected entry block the remaining queue.
-        m_acqCallQueue.dequeue();
+        // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+        // Modification by I2TPY
+        m_acqCallQueue.removeAt(queueIndex);
+        // END SDR ACQ - FASE 5B
         acqLogQueue("REJECT", entry.callsign);
         acqReleasePartner();
         m_acqStartedFromCQ = false;
@@ -21682,6 +22141,15 @@ void MainWindow::acqObserveDecode(DecodedText const& message)
     {
         if (entry.callsign == from)
         {
+            // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+            // Modification by I2TPY
+            // A stale or manual replay must not release a newer BUSY hold.
+            if (entry.busyDeferred &&
+                (rxSlot < 0 || rxSlot < entry.lastSeenRxSlot ||
+                 rxSlot < entry.busyMonitorSeenSlot ||
+                 dec_data.params.nagain != 0 || dec_data.params.newdat != 1))
+                return;
+            // END SDR ACQ - FASE 5B
             // Refresh metadata, preserving the original arrival time and position.
             entry.report = QString::number(message.snr());
             entry.exchange = exchange;
@@ -21692,6 +22160,15 @@ void MainWindow::acqObserveDecode(DecodedText const& message)
             // Modification by I2TPY
             // Preserve the manual pin but recognize this genuine initial call.
             entry.directReply = true;
+            // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+            // Modification by I2TPY
+            if (entry.busyDeferred) {
+                entry.busyDeferred = false;
+                entry.busyClosingRxSlot = -1;
+                entry.busyMonitorSeenSlot = -1;
+                acqLogQueue("BUSY READY", from);
+            }
+            // END SDR ACQ - FASE 5B
             if (entry.manuallyQueued && gridRe.match(exchange).hasMatch())
                 entry.manualGrid = exchange;
             // END SDR ACQ - FASE 4
@@ -21708,6 +22185,12 @@ void MainWindow::acqObserveDecode(DecodedText const& message)
             return;
         }
     }
+
+    // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+    // Modification by I2TPY
+    // Existing entries can be refreshed above, but never append during drain.
+    if (m_acqDraining) return;
+    // END SDR ACQ - FASE 5
 
     // Diagnostic safety bound; reject new arrivals when the queue is full.
     constexpr int maxObservedCalls = 100;
@@ -21804,7 +22287,14 @@ void MainWindow::acqObserveTx()
     {
         if (m_acqCallQueue.at(i).callsign == to)
         {
-            m_acqCallQueue.removeAt(i);
+            // BEGIN SDR ACQ - FASE 5B - 31/12/2026
+            // Modification by I2TPY
+            // A manual first call may hear the station answer someone else
+            // even after our first TX. Keep its original entry until progress
+            // or retry exhaustion, so anti-QRM can defer it at the same place.
+            if (!(m_acqManualCalling && m_acqCallQueue.at(i).manuallyQueued))
+                m_acqCallQueue.removeAt(i);
+            // END SDR ACQ - FASE 5B
             break;
         }
     }
@@ -21823,8 +22313,175 @@ void MainWindow::acqObserveTx()
  * - Does not activate the transmitter yet.
  */
 
+// BEGIN SDR ACQ - FASE 4F - 31/12/2026
+// Modification by I2TPY
+bool MainWindow::acqHaltBlocksAutoTx() const
+{
+    return m_acqHaltLatched && acqPeriodMs() > 0 && m_specOp == SpecOp::NONE;
+}
+
+void MainWindow::acqLatchStop(const char * reason)
+{
+    if (acqPeriodMs() <= 0 || m_specOp != SpecOp::NONE) return;
+    const bool newlyLatched = !m_acqHaltLatched;
+    m_acqHaltLatched = true;
+    if (m_auto) auto_tx_mode(false);
+    m_bCallingCQ = false;
+    m_bAutoReply = false;
+    m_bDoubleClicked = false;
+    m_bDoubleClickAfterCQnnn = false;
+    m_bTxTime = false;
+    m_btxok = false;
+    m_restart = false;
+    m_tx_when_ready = false;
+    ptt1Timer.stop();
+    TxAgainTimer.stop();
+    stopWRTimer.stop();
+    stopWCTimer.stop();
+    if (ui->DX_Call_Button->isChecked()) ui->DX_Call_Button->click();
+    wait_and_call = false;
+    no_wait_and_call = false;
+    pounce = false;
+    if (m_bBestSPArmed) on_pbBestSP_clicked();
+    if ((g_iptt != 0 || m_transmitting) && !m_tune) stopTx();
+    // Keep DX/report fields for any pending/manual log; AutoCQ start clears them.
+    if (newlyLatched) {
+      fprintf(stderr, "SDR ACQ HALT | Reason=%s | DX=[%s] | Auto=%d | TX=%d\n",
+              reason, ui->dxCallEntry->text().toLocal8Bit().constData(), int(m_auto), m_ntx);
+      fflush(stderr);
+    }
+}
+// END SDR ACQ - FASE 4F
+
+// BEGIN SDR ACQ - FASE 5 - 31/12/2026
+// Modification by I2TPY
+// End an AutoCQ session without passing through the user-click drain action.
+void MainWindow::acqDisableContinuous(const char * reason)
+{
+    const bool wasEnabled = m_autoCQContinuous;
+    const bool wasDraining = m_acqDraining;
+    m_autoCQContinuous = false;
+    m_acqDraining = false;
+    {
+        const QSignalBlocker blocker(ui->pbAutoCQContinuous);
+        ui->pbAutoCQContinuous->setChecked(false);
+    }
+    ui->pbAutoCQContinuous->setStyleSheet("");
+    if (!wasEnabled && !wasDraining) return;
+    if (wasDraining) {
+        fprintf(stderr, "SDR ACQ DRAIN | END | Reason=%s | Remaining=%d\n",
+                reason, int(m_acqCallQueue.size()));
+        fflush(stderr);
+    }
+    acqResetQueueObservation(reason);
+    acqLatchStop(reason);
+    // A context change may have left normal FT mode, where the latch
+    // deliberately has no scope. Do not let a draining session survive it.
+    if (wasDraining && (acqPeriodMs() <= 0 || m_specOp != SpecOp::NONE)) {
+        if (m_auto) auto_tx_mode(false);
+        m_bTxTime = false;
+        m_btxok = false;
+        ptt1Timer.stop();
+        TxAgainTimer.stop();
+        if ((g_iptt != 0 || m_transmitting) && !m_tune) stopTx();
+    }
+    fprintf(stderr, "SDR ACQ AUTO CQ | Enabled=0\n");
+    fflush(stderr);
+    acqRefreshQueueDisplay();
+}
+
+// Keep the existing reservation until completion, retry exhaustion or removal.
+// Select only at a safe handoff. A CQ already on air may finish normally.
+void MainWindow::acqServiceDrain()
+{
+    if (!m_acqDraining) return;
+    if (!acqQueueContextValid()) {
+        if (m_acqDraining) acqDisableContinuous("Drain: operating context changed");
+        return;
+    }
+    if (m_tx_watchdog || m_tx_inhibited || !ui->cbAutoSeq->isChecked() ||
+        !ui->cbAutoSeq->isEnabled() || !ui->cbAutoSeq->isVisible()) {
+        acqDisableContinuous("Drain: TX inhibited or Auto Seq unavailable");
+        return;
+    }
+    if (m_transmitting || g_iptt != 0 || ptt0Timer.isActive() ||
+        ptt1Timer.isActive() || m_acqQsoCompleted)
+        return;
+    if (!m_auto) {
+        acqDisableContinuous("Drain: Enable TX off");
+        return;
+    }
+    if (!m_acqQueueSelectedCall.isEmpty() || !m_acqQueueActiveCall.isEmpty())
+        return;
+    if (!m_acqCallQueue.isEmpty() && m_acqQueueSession &&
+        m_ntx == 6 && m_QSOProgress == CALLING && !m_logDlg->isVisible() &&
+        !logQSOTimer.isActive())
+        acqSelectNext();
+    if (m_acqDraining && m_acqCallQueue.isEmpty() &&
+        m_acqQueueSelectedCall.isEmpty() && m_acqQueueActiveCall.isEmpty())
+        acqDisableContinuous("Drain completed");
+}
+// END SDR ACQ - FASE 5
+
 void MainWindow::on_pbAutoCQContinuous_toggled(bool enabled)
 {
+    // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+    // Modification by I2TPY
+    if (!enabled) {
+        if (m_autoCQContinuous && !m_acqDraining &&
+            acqPeriodMs() > 0 && m_specOp == SpecOp::NONE &&
+            !m_tx_watchdog && !m_tx_inhibited && !m_tune && !m_diskData &&
+            (m_auto || m_acqQsoCompleted)) {
+            m_acqDraining = true;
+            {
+                const QSignalBlocker blocker(ui->pbAutoCQContinuous);
+                ui->pbAutoCQContinuous->setChecked(true);
+            }
+            ui->pbAutoCQContinuous->setStyleSheet(
+                "QPushButton { background-color: #90ee90; "
+                "color: black; font-weight: bold; }");
+            acqLogQueue("DRAIN BEGIN", QString{});
+            acqRefreshQueueDisplay();
+            statusBar()->showMessage(tr("AutoCQ: draining FIFO; no new calls. Click again or Halt Tx to stop."), 5000);
+            acqServiceDrain();
+        } else {
+            acqDisableContinuous(m_acqDraining ? "Drain cancelled" : "AutoCQ off");
+        }
+        return;
+    }
+    // END SDR ACQ - FASE 5
+    // BEGIN SDR ACQ - FASE 4F - 31/12/2026
+    // Modification by I2TPY
+    const bool acqNormal = acqPeriodMs() > 0 && m_specOp == SpecOp::NONE;
+    if (enabled && acqNormal &&
+        (m_transmitting || g_iptt != 0 || ptt0Timer.isActive() || ptt1Timer.isActive() ||
+         m_tune || m_tx_watchdog || m_tx_inhibited || m_diskData ||
+         m_logDlg->isVisible() || logQSOTimer.isActive() ||
+         !ui->cbAutoSeq->isVisible() || !ui->cbAutoSeq->isEnabled() ||
+         !ui->cbAutoSeq->isChecked())) {
+      // Do not change the ongoing manual QSO or race PTT-down/logging.
+      const QSignalBlocker blocker(ui->pbAutoCQContinuous);
+      ui->pbAutoCQContinuous->setChecked(false);
+      fprintf(stderr, "SDR ACQ START | REJECT | Busy, inhibited or Auto Seq unavailable\n");
+      fflush(stderr);
+      statusBar()->showMessage(tr("AutoCQ: stop TX, finish logging and enable Auto Seq before starting."), 5000);
+      return;
+    }
+    if (enabled && acqNormal) {
+      // A fresh start is CQ, never the previously selected native Tx1..Tx5.
+      const QString previous = ui->dxCallEntry->text();
+      acqLatchStop("Fresh AutoCQ start");
+      clearDX();
+      m_hisCall.clear();
+      m_hisCall0.clear();
+      m_QSOProgress = CALLING;
+      setTxMsg(6);
+      m_acqHaltLatched = false;
+      fprintf(stderr, "SDR ACQ START | CQ READY | PreviousDX=[%s] | TX=%d | Progress=%d\n",
+              previous.toLocal8Bit().constData(), m_ntx, int(m_QSOProgress));
+      fflush(stderr);
+    }
+    // END SDR ACQ - FASE 4F
     m_autoCQContinuous = enabled;
 
     // BEGIN SDR ACQ - FASE 1/2/2C - 26/12/2026
@@ -21840,8 +22497,12 @@ void MainWindow::on_pbAutoCQContinuous_toggled(bool enabled)
         ui->cbAutoSeq->isChecked())
         on_pbBestSP_clicked();
 
-    // Halt Tx and watchdog also uncheck this button.
-    acqResetQueueObservation(enabled ? "Auto CQ enabled" : "Auto CQ disabled");
+    // A fresh activation always starts a new session.
+    // BEGIN SDR ACQ - FASE 5 - 31/12/2026
+    // Modification by I2TPY
+    m_acqDraining = false;
+    // END SDR ACQ - FASE 5
+    acqResetQueueObservation("Auto CQ enabled");
 
     // END SDR ACQ - FASE 1/2/2C
     m_acqUnansweredCount = 0;
